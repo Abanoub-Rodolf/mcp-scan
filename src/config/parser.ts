@@ -154,6 +154,7 @@ export function extractServers(toolName: string, configPath: string, config: Mcp
 
   const servers: ResolvedServer[] = [];
   for (const [name, entry] of Object.entries(config.mcpServers)) {
+    // A null or scalar entry ({"x": null}) has nothing to scan.
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
     // Normalize shapes that appear in real-world configs: args as objects
     // or with non-string values, env values that are numbers/booleans.
