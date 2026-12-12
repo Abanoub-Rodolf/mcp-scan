@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { JsonRpcInterceptor } from '../../src/commands/proxy.js';
-import { AuditChain, verifyChain, ChainError } from '../../src/utils/audit-chain.js';
+import { AuditChain, verifyChain, ChainError, tryTakeOverStaleLock } from '../../src/utils/audit-chain.js';
 import { Enforcer } from '../../src/utils/proxy-enforce.js';
 
 let dir: string;
@@ -241,6 +241,39 @@ describe('enforcement edge cases', () => {
     c.append({ n: 1 });
     expect(verifyChain(file).ok).toBe(true);
     expect(fs.existsSync(file + '.lock')).toBe(false);
+  });
+
+  it('a waiter does not steal a fresh lock created after its stale check', () => {
+    const lock = file + '.lock';
+    fs.writeFileSync(lock, 'dead-owner');
+    const old = new Date(Date.now() - 60000);
+    fs.utimesSync(lock, old, old);
+    let swapped = false;
+    const took = tryTakeOverStaleLock(lock, 'waiter-token', {
+      afterStaleLockStat: () => {
+        if (swapped) return;
+        swapped = true;
+        // The dead lock was taken over and a new owner created a fresh lock
+        // between the waiter's stale check and its removal step.
+        fs.rmSync(lock, { force: true });
+        fs.writeFileSync(lock, 'new-owner');
+      },
+    });
+    expect(swapped).toBe(true);
+    expect(took).toBe(false);
+    expect(fs.readFileSync(lock, 'utf8')).toBe('new-owner');
+  });
+
+  it('a stale takeover guard left by a crashed process does not block forever', () => {
+    const c = AuditChain.open(file);
+    fs.writeFileSync(file + '.lock', 'dead-owner');
+    fs.writeFileSync(file + '.lock.takeover', 'crashed-guard');
+    const old = new Date(Date.now() - 60000);
+    fs.utimesSync(file + '.lock', old, old);
+    fs.utimesSync(file + '.lock.takeover', old, old);
+    c.append({ n: 1 });
+    expect(verifyChain(file).ok).toBe(true);
+    expect(fs.existsSync(file + '.lock.takeover')).toBe(false);
   });
 });
 

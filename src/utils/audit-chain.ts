@@ -28,6 +28,65 @@ export const macOf = (payload: string, create: boolean): string => {
   throw new ChainError(m.status === 'missing' ? 'the baseline key is missing' : `the baseline key is unusable (${m.reason})`);
 };
 
+export interface StaleLockHooks { afterStaleLockStat?: () => void }
+
+const LOCK_STALE_MS = 10000;
+interface LockIdentity { dev: number; ino: number; mtimeMs: number; content: string }
+const identityOf = (p: string): LockIdentity => {
+  const s = fs.statSync(p);
+  return { dev: s.dev, ino: s.ino, mtimeMs: s.mtimeMs, content: fs.readFileSync(p, 'utf8') };
+};
+const sameIdentity = (a: LockIdentity, b: LockIdentity) => a.dev === b.dev && a.ino === b.ino && a.mtimeMs === b.mtimeMs && a.content === b.content;
+const isStaleLock = (mtimeMs: number) => Date.now() - mtimeMs > LOCK_STALE_MS;
+
+// Only the holder of the `<lock>.takeover` guard may remove a stale lock, and it
+// re-checks the lock's identity after taking the guard, so a lock that changed
+// hands between the first stale check and the removal is never stolen. A guard
+// left by a crashed holder is reclaimed the same way once it is itself stale:
+// rename it aside, verify it is the stale file that was statted, put it back
+// with link (which never overwrites a guard created in the meantime) if it is not.
+function acquireTakeoverGuard(lock: string, token: string): boolean {
+  const guard = lock + '.takeover';
+  try { fs.writeFileSync(guard, token, { flag: 'wx', mode: 0o600 }); return true; } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return false;
+  }
+  try {
+    const seen = identityOf(guard);
+    if (!isStaleLock(seen.mtimeMs)) return false;
+    const trash = `${guard}.stale-${token}`;
+    fs.renameSync(guard, trash);
+    const moved = identityOf(trash);
+    if (!sameIdentity(seen, moved) || !isStaleLock(moved.mtimeMs)) {
+      try { fs.linkSync(trash, guard); } catch (_e) { /* a new guard occupies the path; link never overwrites it */ }
+    }
+    fs.rmSync(trash, { force: true });
+  } catch (_e) { /* someone else is handling the guard */ }
+  return false;
+}
+
+// Takes over a lock whose owner appears to have died (no touch for 10 seconds).
+// The hook runs between the stale check and the guard acquisition so tests can
+// force the interleaving where the lock file changes hands in between.
+export function tryTakeOverStaleLock(lock: string, token: string, hooks?: StaleLockHooks): boolean {
+  let seen: LockIdentity;
+  try {
+    seen = identityOf(lock);
+    if (!isStaleLock(seen.mtimeMs)) return false;
+  } catch (_e) { return false; }
+  hooks?.afterStaleLockStat?.();
+  if (!acquireTakeoverGuard(lock, token)) return false;
+  const guard = lock + '.takeover';
+  try {
+    let current: LockIdentity;
+    try { current = identityOf(lock); } catch (_e) { return false; }
+    if (!isStaleLock(current.mtimeMs) || !sameIdentity(seen, current)) return false;
+    fs.rmSync(lock);
+    return true;
+  } catch (_e) { return false; } finally {
+    try { if (fs.readFileSync(guard, 'utf8') === token) fs.rmSync(guard, { force: true }); } catch (_e) { /* already gone */ }
+  }
+}
+
 export class AuditChain {
   private constructor(private file: string) {}
 
@@ -54,15 +113,7 @@ export class AuditChain {
     for (let i = 0; ; i++) {
       try { fs.writeFileSync(lock, token, { flag: 'wx', mode: 0o600 }); break; } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-        // A lock older than 10 seconds belongs to a process that died. Renaming it away is atomic, so
-        // only one waiter takes it over, and nobody deletes a lock that a new owner just created.
-        try {
-          if (Date.now() - fs.statSync(lock).mtimeMs > 10000) {
-            const gone = `${lock}.stale-${token}`;
-            fs.renameSync(lock, gone);
-            fs.rmSync(gone, { force: true });
-          }
-        } catch (_e) { /* someone else took it over first */ }
+        tryTakeOverStaleLock(lock, token);
         if (i > 1300) throw new ChainError('the log is locked by another process');
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
       }
