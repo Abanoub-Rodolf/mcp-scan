@@ -1,6 +1,7 @@
 import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
+import { CLIENT_VARS, stripClientVars } from '../utils/client-vars.js';
 
 // Entropy-detection calibration: values at least this long are checked,
 // and only flagged above this Shannon bits-per-character.
@@ -39,7 +40,7 @@ const DEV_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', 'host', '
 
 // Path fragments that suggest a config is a test fixture, template, or
 // documentation sample rather than a real deployed config. This LOWERS
-// confidence (severity is downgraded one notch) but never grants immunity —
+// confidence (severity is downgraded one notch) but never grants immunity:
 // a real credential committed under examples/ still fires CRITICAL.
 const FIXTURE_PATH_REGEX = /(^|[\\/])(tests?|fixtures?|examples?|docs)([\\/]|$)|\.(template|sample|example|disabled)(\.|$)/i;
 
@@ -134,7 +135,7 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
     const envRefMatch = value.match(/^\$\{([A-Z0-9_]+)\}$|^\$([A-Z0-9_]+)$/i);
     if (envRefMatch) {
       const varName = envRefMatch[1] || envRefMatch[2];
-      if (!(varName in process.env) && !(varName.toUpperCase() in process.env)) {
+      if (!CLIENT_VARS.has(varName) && !(varName in process.env) && !(varName.toUpperCase() in process.env)) {
         findings.push({
           id: 'missing-referenced-env-var',
           severity: 'MEDIUM',
@@ -184,7 +185,7 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
         findings.push({
           id: 'exposed-secret',
           severity: inFixturePath ? 'HIGH' : 'CRITICAL',
-          description: `Exposed ${pattern.name} in ${source}${key ? ` '${key}'` : ''}.${inFixturePath ? ' Path suggests this may be a test fixture or example — verify before treating as a live credential.' : ''}`,
+          description: `Exposed ${pattern.name} in ${source}${key ? ` '${key}'` : ''}.${inFixturePath ? ' Path suggests a test fixture or example. Verify before treating it as a live credential.' : ''}`,
           fixRecommendation: `Move the secret to a secure environment variable and reference it instead (e.g., \${${key || 'VAR_NAME'}}).`,
           fixable: true,
           remediationConfidence: inFixturePath ? 60 : 99
@@ -195,9 +196,11 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
     }
 
     // 3. Entropy-based detection (if no pattern matched)
-    if (!foundPattern && value.length >= MIN_ENTROPY_VALUE_LENGTH) {
-      const entropy = calculateEntropy(value);
-      if (entropy > MIN_ENTROPY_BITS_PER_CHAR && !isExemptFromEntropy(value)) {
+    // A client-expanded prefix is a path, not key material: grade the rest.
+    const graded = stripClientVars(value);
+    if (!foundPattern && graded.length >= MIN_ENTROPY_VALUE_LENGTH) {
+      const entropy = calculateEntropy(graded);
+      if (entropy > MIN_ENTROPY_BITS_PER_CHAR && !isExemptFromEntropy(graded)) {
         findings.push({
           id: 'high-entropy-value',
           severity: 'MEDIUM',

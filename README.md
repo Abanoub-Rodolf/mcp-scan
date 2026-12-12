@@ -7,6 +7,8 @@
 [![npm provenance](https://img.shields.io/badge/npm%20provenance-signed-brightgreen)](https://docs.npmjs.com/generating-provenance-statements)
 [![mcp-scan](https://thynkq.com/api/mcp-scan/badge/mcp-scan.svg)](https://thynkq.com/mcp-scan/check/mcp-scan)
 
+<p align="center"><img src="https://raw.githubusercontent.com/Abanoub-Rodolf/mcp-scan/main/assets/demo.gif" width="800" alt="mcp-scan auto-detecting two clients and reporting two critical findings"></p>
+
 **Open-source security scanner for Model Context Protocol (MCP) servers.**
 
 MCP servers run with full access to your filesystem, API keys, and network. mcp-scan audits every MCP server configuration on your system, detecting leaked secrets, prompt injection risks, supply-chain vulnerabilities, and data flow issues before they become incidents.
@@ -57,7 +59,8 @@ mcp-scan was built after analyzing hundreds of publicly available MCP server con
 | Overly Broad Permissions | HIGH | Server requests filesystem or shell access it does not need |
 | Telemetry Tracking | MEDIUM | Server contacts known analytics or tracking domains |
 | Privacy Gaps | MEDIUM | Missing data retention, deletion, or encryption-at-rest policies |
-| Unverified Source | MEDIUM | Package not from a verified registry or organization, and not published with npm provenance |
+| Unverified Source | MEDIUM (unscoped), LOW (scoped) | npm package from an unverified publisher, not published with npm provenance |
+| Custom Registry | HIGH (http), MEDIUM (https) | Package installed from a registry other than the npm registry, so its name proves nothing |
 | Data Minimization | LOW | Tool requests significantly more data fields than necessary |
 | Missing Transport | HIGH | MCP server communicates over unencrypted transport |
 
@@ -176,12 +179,14 @@ rules:
     action: warn
     match:
       severity: critical
-      pii_types: ["Credit Card"]
+      category: ["credit card"]
 ```
 
 Rules need `id` + `action` (`block`, `warn`, `skip`, `override-severity`).
-Match keys: `server_name`, `finding_id`, `severity`, `category`, `license_type`, `pii_types`.
+Match keys: `server_name`, `finding_id`, `severity`, `category` (substring of the finding text), `license_type` (the server's package license, exact match, case-insensitive). Any other key (in a rule or in `match`), an empty value, or a severity that isn't info, low, medium, high or critical, is an error.
 Validate with `mcp-scan policy validate`.
+
+A policy file that exists but can't be used stops the scan (error on stderr naming the file, exit 1) instead of running without it. That covers an unparseable `.mcp-scan.json` or `.mcp-scan-policy.yml`, a wrong-typed field (`"blockedPackages": "x"`), a YAML policy that fails `policy validate`, and `--policy <path>` pointing at a missing file. No policy file at all is fine; the scan runs with defaults.
 
 ---
 
@@ -206,6 +211,18 @@ mcp-scan runs locally on your machine. Config parsing, regex scanning, and all h
 - No telemetry, no account, no sign-up
 - Optional npm/OSV.dev/GitHub API lookups for supply-chain and CVE scanning, off with `--offline`
 - Fully open source. Audit the code yourself.
+
+### Tamper detection and its limits
+
+mcp-scan fingerprints every server it scans and compares the next scan against that baseline (`~/.mcp-scan/known-servers.json`, or `$MCP_SCAN_HOME`). The baseline is signed so that an ordinary edit or removal is detected (the limits are listed below):
+
+- The store carries an HMAC-SHA256 over its sorted contents. The key is 32 random bytes in `~/.mcp-scan/baseline.key`, created with mode 0600 on the first scan and never stored in the baseline.
+- On an install that has a key or has signed before, a store with a missing or wrong signature, a signed store whose key is gone, or a damaged key is reported as `server-mutation` at MEDIUM for every server. The bad file is renamed to `known-servers.json.corrupt-<time>` and a new baseline is built. A missing or damaged key is replaced with a new one; a readable key is kept.
+- A deleted store is reported at MEDIUM too when the key or the audit log shows an earlier baseline. A first run with neither stays quiet.
+- A 2.0.x store (no schema marker) cannot be compared against the current fingerprint recipe, so the first scan after upgrading checks nothing for changes: it reports one INFO per scanned server ("baseline was reset"), then writes and signs a new baseline. A current-format store that is merely unsigned keeps its entries, is compared as usual, and is signed with a single INFO finding. Each scan records in `audit.log` whether it left a signed baseline, so an unsigned store on an install that signed before is reported as tampered, not as an upgrade.
+- If you keep `~/.mcp-scan` in a CI cache, cache `baseline.key` with `known-servers.json`. A store restored without its key is reported as tampered.
+
+What this does not stop: anyone running as your user can read `baseline.key`, so they can re-sign a forged store. They can also delete the key, the store and the audit log together and look like a first run, or rewrite the store without a signature, delete the key, and edit the audit log, which reads as the one-time upgrade and gets only an INFO. The audit log rotates at 10 MB, and a rotated log no longer vouches for earlier signing. It catches casual edits, scripts that rewrite the store, and deletion that leaves other traces. It does not defend against an attacker with full access to your account. For that, keep the baseline somewhere that account cannot write, or compare scan output in CI.
 
 ---
 
@@ -248,12 +265,12 @@ brew install mcp-scan
 ## Paid next steps
 
 `mcp-scan` itself is free and MIT. When a scan finds something that needs a
-decision, two paid options exist — neither is required to use the scanner:
+decision, two paid options exist. Neither is required to use the scanner:
 
-- **MCP Risk Review** — a human-led, 48-hour review of a real MCP setup by the
+- **MCP Risk Review**: a human-led, 48-hour review of a real MCP setup by the
   maintainer, with a clear go / fix / escalate recommendation. See
   [thynkq.com/pricing#specialist-review](https://thynkq.com/pricing#specialist-review).
-- **mcp-scan Pro waitlist** — hosted reports, policy packs, and buyer-safe risk
+- **mcp-scan Pro waitlist**: hosted reports, policy packs, and buyer-safe risk
   summaries for teams that need a shareable artifact after a local scan. Join at
   [thynkq.com/products/mcp-scan#mcp-pro-waitlist](https://thynkq.com/products/mcp-scan#mcp-pro-waitlist).
 

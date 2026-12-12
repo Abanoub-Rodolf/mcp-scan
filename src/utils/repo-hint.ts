@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import chalk from 'chalk';
 import { auditDir } from './audit-logger.js';
-import { validatePackageName } from '../scanners/package-scanner.js';
+import { validatePackageName, npxPackageArg, launcher } from '../scanners/package-scanner.js';
 import { reportUrlFor } from '../commands/badge.js';
 import type { ScanReport } from '../types/scan-result.js';
 
@@ -21,12 +21,14 @@ export function repoHint(hasFindings: boolean, stream: NodeJS.WriteStream = proc
   if (process.env.MCP_SCAN_NO_HINTS) return;
   if (!hasFindings) return;
   if (!stream.isTTY) return;
+  // A CI runner can hand the process a pseudo-TTY; same signal the spinner honors.
+  if (process.env.CI === 'true') return;
   if (shownThisProcess) return;
 
   const markerPath = path.join(auditDir(), MARKER_FILE);
   if (fs.existsSync(markerPath)) return;
 
-  stream.write(chalk.dim('\nmcp-scan is MIT and maintained by one person: github.com/Abanoub-Rodolf/mcp-scan\n'));
+  stream.write(chalk.dim('\nmcp-scan is MIT, built by one person. If it earned its keep, a star helps others find it: github.com/Abanoub-Rodolf/mcp-scan\n'));
   shownThisProcess = true;
 
   // Claim the one-time slot now that the line has actually printed.
@@ -51,20 +53,6 @@ function looksLikeFilePath(candidate: string): boolean {
   return rest.includes('/');
 }
 
-// `npx --package=<pkg> <bin>` (and the space-separated / `-p` variants) runs
-// a different binary than the package that provides it, so the first
-// non-flag arg is the bin name, not the package. Look for an explicit
-// --package/-p first and only fall back to "first bare arg" when there isn't one.
-function packageArgFrom(args: string[]): string | undefined {
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--package' || arg === '-p') return args[i + 1];
-    if (arg.startsWith('--package=')) return arg.slice('--package='.length);
-    if (arg.startsWith('-p=')) return arg.slice('-p='.length);
-  }
-  return args.find(a => !a.startsWith('-'));
-}
-
 /**
  * First server in the report launched via npx/npm/node with a bare package
  * spec as its argument, for the post-scan report hint below. Reuses the
@@ -75,9 +63,9 @@ function packageArgFrom(args: string[]): string | undefined {
 export function findReportablePackage(report: ScanReport): string | undefined {
   for (const result of report.results) {
     const command = result.connection?.command;
-    if (command !== 'npx' && command !== 'npm' && command !== 'node') continue;
+    if (!['npx', 'npm', 'node'].includes(launcher(command))) continue;
 
-    const pkgArg = packageArgFrom(result.connection?.args ?? []);
+    const pkgArg = npxPackageArg(result.connection?.args ?? [], command);
     if (!pkgArg || looksLikeFilePath(pkgArg)) continue;
 
     const validated = validatePackageName(pkgArg);
@@ -98,6 +86,7 @@ export function reportHint(packageName: string | undefined, stream: NodeJS.Write
   if (!packageName) return;
   if (process.env.MCP_SCAN_NO_HINTS) return;
   if (!stream.isTTY) return;
+  if (process.env.CI === 'true') return;
 
   stream.write(chalk.dim(`\nPublic scan report for ${packageName}: ${reportUrlFor(packageName)}\n`));
 }
