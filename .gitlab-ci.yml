@@ -87,36 +87,9 @@ build:
   stage: build
   image: node:${NODE_VERSION}
   extends: .node-matrix
-  # Docs-only MRs skip build/test/action-bundle; unknown paths fall through
-  # to the branch/tag rules and run. lint, typecheck and audit always run.
+  # build/test/action-bundle decide in their first script step (build exits
+  # only on docs-only). lint, typecheck and audit always run.
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: &code-changes
-        - ".*"
-        - ".*/**/*"
-        - "*.{ts,js,cjs,mjs,jsx,tsx,json,jsonc,yml,yaml,toml,sh,html,css,scss}"
-        - ".gitlab-ci.yml"
-        - "package.json"
-        - "package-lock.json"
-        - "tsconfig*.json"
-        - "tsup.config.ts"
-        - "vitest.config.ts"
-        - "eslint.config.js"
-        - "action.yml"
-        - ".mcp-scan.json"
-        - "src/**/*"
-        - "tests/**/*"
-        - "scripts/**/*"
-        - "action/**/*"
-        - "eslint/**/*"
-        - "assets/**/*"
-        - "notion-integration/**/*"
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - "*.md"
-        - "**/*.md"
-        - "docs/**/*"
-      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
     - if: '$CI_COMMIT_TAG'
@@ -133,6 +106,17 @@ build:
       - data/
     expire_in: 1 hour
   script:
+    - |
+      # smart-ci-decision: docs-only MRs skip build; anything else runs it.
+      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null || true
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null || true)
+        if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$' || true)" ]; then
+          echo "smart-ci: only docs files changed, skipping build"
+          exit 0
+        fi
+      fi
     - npm run build
 
 test:
@@ -140,53 +124,6 @@ test:
   image: node:${NODE_VERSION}
   extends: .node-matrix
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - ".*"
-        - ".*/**/*"
-        - "*.{ts,js,cjs,mjs,jsx,tsx,json,jsonc,yml,yaml,toml,sh}"
-        - "**/*.ts"
-        - "**/*.js"
-        - "**/*.mjs"
-        - "**/*.json"
-        - ".gitlab-ci.yml"
-        - "package.json"
-        - "package-lock.json"
-        - "tsconfig*.json"
-        - "tsup.config.ts"
-        - "vitest.config.ts"
-        - "eslint.config.js"
-        - "action.yml"
-        - ".mcp-scan.json"
-        - "src/**/*"
-        - "tests/**/*"
-        - "scripts/**/*"
-        - "action/**/*"
-        - "eslint/**/*"
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - "**/*.css"
-        - "**/*.scss"
-        - "**/*.woff"
-        - "**/*.woff2"
-        - "**/*.ttf"
-        - "**/*.otf"
-        - "**/*.eot"
-        - "**/*.png"
-        - "**/*.jpg"
-        - "**/*.jpeg"
-        - "**/*.gif"
-        - "**/*.svg"
-        - "**/*.webp"
-        - "**/*.ico"
-        - "**/*.avif"
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - "*.md"
-        - "**/*.md"
-        - "docs/**/*"
-      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
     - if: '$CI_COMMIT_TAG'
@@ -201,9 +138,22 @@ test:
   # pipeline without a usable base run the full suite via npm test.
   script:
     - |
+      # smart-ci-decision: style/docs-only MRs skip test; anything else runs it.
+      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null || true
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null || true)
+        if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || true)" ]; then
+          echo "smart-ci: only style/docs files changed, skipping test"
+          exit 0
+        fi
+      fi
+    - |
+      # smart-ci-mode: two dots need only the two trees, so a depth-1 fetch
+      # of the merge-base sha is enough for vitest --changed and the diff.
       base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
-        git fetch -q --depth=100 origin "$base" 2>/dev/null || true
+        git fetch -q --depth=1 origin "$base" 2>/dev/null || true
       else
         base=""
       fi
@@ -222,53 +172,6 @@ action-bundle:
   image: node:20
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - ".*"
-        - ".*/**/*"
-        - "*.{ts,js,cjs,mjs,jsx,tsx,json,jsonc,yml,yaml,toml,sh}"
-        - "**/*.ts"
-        - "**/*.js"
-        - "**/*.mjs"
-        - "**/*.json"
-        - ".gitlab-ci.yml"
-        - "package.json"
-        - "package-lock.json"
-        - "tsconfig*.json"
-        - "tsup.config.ts"
-        - "vitest.config.ts"
-        - "eslint.config.js"
-        - "action.yml"
-        - ".mcp-scan.json"
-        - "src/**/*"
-        - "tests/**/*"
-        - "scripts/**/*"
-        - "action/**/*"
-        - "eslint/**/*"
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - "**/*.css"
-        - "**/*.scss"
-        - "**/*.woff"
-        - "**/*.woff2"
-        - "**/*.ttf"
-        - "**/*.otf"
-        - "**/*.eot"
-        - "**/*.png"
-        - "**/*.jpg"
-        - "**/*.jpeg"
-        - "**/*.gif"
-        - "**/*.svg"
-        - "**/*.webp"
-        - "**/*.ico"
-        - "**/*.avif"
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - "*.md"
-        - "**/*.md"
-        - "docs/**/*"
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
     - if: '$CI_COMMIT_TAG'
   needs:
@@ -279,6 +182,17 @@ action-bundle:
       - node_modules/
     policy: pull
   script:
+    - |
+      # smart-ci-decision: style/docs-only MRs skip action-bundle; anything else runs it.
+      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null || true
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null || true)
+        if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || true)" ]; then
+          echo "smart-ci: only style/docs files changed, skipping action-bundle"
+          exit 0
+        fi
+      fi
     - npm run build:action
     - git diff --exit-code action/dist
     - test -z "$(git status --porcelain action/dist)"
