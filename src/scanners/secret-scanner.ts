@@ -117,6 +117,14 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
     if (typeof value !== 'string') return;
     if (value.length === 0) return;
 
+    // Oversized values make the pattern set (notably the database URL
+    // regex) backtrack quadratically; scanning a bounded prefix keeps
+    // scan time roughly linear. Real credentials are far below the cap.
+    const MAX_SCAN_LENGTH = 10000;
+    if (value.length > MAX_SCAN_LENGTH) {
+      value = value.slice(0, MAX_SCAN_LENGTH);
+    }
+
     // 1. Check for environment variable references (e.g., ${VAR} or $VAR or %VAR%)
     const windowsEnvRef = value.match(/^%([A-Z0-9_]+)%$/i);
     if (windowsEnvRef) {
