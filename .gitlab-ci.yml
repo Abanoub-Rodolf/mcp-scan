@@ -112,7 +112,10 @@ build:
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
         if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
         changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
-        if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$' || true)" ]; then
+        grc=0
+        printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$' || grc=$?
+        if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
+        if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
           echo "smart-ci: only docs files changed, skipping build"
           exit 0
         fi
@@ -138,13 +141,16 @@ test:
   # pipeline without a usable base run the full suite via npm test.
   script:
     - |
-      # smart-ci-decision: style/docs-only MRs skip test; anything else runs it.
-      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
+      # smart-ci-decision: style-only MRs skip test (docs changes are handled in the mode block).
+        if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
         if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
         changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
-        if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || true)" ]; then
-          echo "smart-ci: only style/docs files changed, skipping test"
+        grc=0
+        printf '%s\n' "$changed" | grep -qvE '\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || grc=$?
+        if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
+        if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
+          echo "smart-ci: only style files changed, skipping test"
           exit 0
         fi
       fi
@@ -154,6 +160,26 @@ test:
       base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -z "${CI_COMMIT_TAG:-}" ] && [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
         if ! git fetch -q --depth=1 origin "$base" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
+        if git cat-file -e "$base^{commit}" 2>/dev/null; then
+          changed=$(git diff --no-renames --name-only "$base..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
+          dgrc=0
+          printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$' || dgrc=$?
+          if [ "$dgrc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; base="";
+          elif [ "$dgrc" -eq 1 ]; then md=1;
+          else
+            nondocs=$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$' || true)
+            sgrc=0
+            printf '%s\n' "$nondocs" | grep -qvE '\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || sgrc=$?
+            if [ "$sgrc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; base="";
+            elif [ "$sgrc" -eq 1 ]; then md=1; fi
+          fi
+          if [ "${md:-}" = 1 ]; then
+            [ -f tests/lint/no-sleep.test.ts ] || { echo "smart-ci: listed md test missing: tests/lint/no-sleep.test.ts"; exit 1; }
+            echo "affected: docs change, running md-subject test only"
+            npx vitest run tests/lint/no-sleep.test.ts
+            exit 0
+          fi
+        fi
       else
         base=""
       fi
@@ -188,7 +214,10 @@ action-bundle:
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
         if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
         changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
-        if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || true)" ]; then
+        grc=0
+        printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || grc=$?
+        if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
+        if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
           echo "smart-ci: only style/docs files changed, skipping action-bundle"
           exit 0
         fi
