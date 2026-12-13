@@ -141,19 +141,7 @@ test:
   # pipeline without a usable base run the full suite via npm test.
   script:
     - |
-      # smart-ci-decision: style-only MRs skip test (docs changes are handled in the mode block).
-        if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
-      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
-        if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
-        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
-        grc=0
-        printf '%s\n' "$changed" | grep -qvE '\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || grc=$?
-        if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
-        if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
-          echo "smart-ci: only style files changed, skipping test"
-          exit 0
-        fi
-      fi
+      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
     - |
       # smart-ci-mode: two dots need only the two trees, so a depth-1 fetch
       # of the merge-base sha is enough for vitest --changed and the diff.
