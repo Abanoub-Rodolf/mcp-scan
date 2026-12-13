@@ -31,6 +31,16 @@ describe('Config Scanner', () => {
     expect(largeArgFinding).toBeDefined();
   });
 
+  it('redacts a short credential inside command substitution in the finding text', () => {
+    const findings = scanConfig({
+      name: 'test', toolName: 't', configPath: 'p', command: 'npx',
+      args: ['-y', 'server', '$(cat hunter2pw)']
+    });
+    const text = JSON.stringify(findings);
+    expect(text).toContain('shell-injection-risk');
+    expect(text).not.toContain('hunter2pw');
+  });
+
   it('redacts the query value of a command-substitution argument in the finding text', () => {
     const findings = scanConfig({
       name: 'test', toolName: 't', configPath: 'p', command: 'npx',

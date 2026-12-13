@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { redactDeep, redactText, sanitizeUrl } from '../../src/utils/redact.js';
+import { redactDeep, redactEcho, redactText, sanitizeUrl } from '../../src/utils/redact.js';
 
 describe('redactText', () => {
   it('strips userinfo, query and fragment from URLs', () => {
@@ -65,5 +65,25 @@ describe('redactText', () => {
     redactText('token-'.repeat(20_000));
     redactText('a.'.repeat(60_000));
     expect(Date.now() - t).toBeLessThan(500);
+  });
+});
+
+describe('redactEcho (scanner echo positions)', () => {
+  it('redacts short credentials inside command substitution, digits or not', () => {
+    expect(redactEcho('$(cat hunter2pw)')).not.toContain('hunter2pw');
+    expect(redactEcho('$(cat correcthorse)')).not.toContain('correcthorse');
+    expect(redactEcho('`cat hunter2pw`')).not.toContain('hunter2pw');
+  });
+
+  it('redacts short credentials in endpoint paths and complex expressions', () => {
+    expect(redactEcho('https://api.example-svc.io/shortpw99/mcp')).not.toContain('shortpw99');
+    expect(redactEcho('https://tools.example-svc.io/urlpw42zzz/sse')).not.toContain('urlpw42zzz');
+    expect(redactEcho('${BASE}/exprpw42zz')).not.toContain('exprpw42zz');
+    expect(redactEcho('C:\\secrets\\winpw42zzz.txt')).not.toContain('winpw42zzz');
+  });
+
+  it('keeps short hosts and path segments readable', () => {
+    expect(redactEcho('https://api.example-svc.io/mcp')).toContain('https://api.example-svc.io/mcp');
+    expect(redactEcho('${BASE}/mcp')).toContain('${BASE}');
   });
 });

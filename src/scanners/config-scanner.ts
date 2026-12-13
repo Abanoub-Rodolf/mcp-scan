@@ -1,4 +1,4 @@
-import { redactText } from '../utils/redact.js';
+import { redactEcho } from '../utils/redact.js';
 import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { CLIENT_VARS, stripClientVars } from '../utils/client-vars.js';
@@ -26,14 +26,14 @@ export function scanConfig(server: ResolvedServer): Finding[] {
         findings.push({
           id: 'shell-injection-risk',
           severity: 'CRITICAL',
-          description: `Argument contains shell command substitution (\$(...) or backticks): '${redactText(arg)}'`,
+          description: `Argument contains shell command substitution (\$(...) or backticks): '${redactEcho(arg)}'`,
           fixRecommendation: 'Remove command substitution from arguments. Arguments are passed directly, never through a shell.'
         });
       } else if (hasComplexExpression) {
         findings.push({
           id: 'shell-injection-risk',
           severity: 'MEDIUM',
-          description: `Argument contains a complex \${...} expression: '${redactText(arg)}'`,
+          description: `Argument contains a complex \${...} expression: '${redactEcho(arg)}'`,
           fixRecommendation: 'Use a simple environment variable reference (e.g. ${VAR}) or resolve the value before passing it.'
         });
       }
@@ -54,7 +54,7 @@ export function scanConfig(server: ResolvedServer): Finding[] {
       findings.push({
         id: 'windows-path-on-unix',
         severity: 'LOW',
-        description: `Server args contain a Windows-style path: '${winPathArg}'. May indicate misconfiguration or cross-platform issue.`,
+        description: `Server args contain a Windows-style path: '${redactEcho(winPathArg)}'. May indicate misconfiguration or cross-platform issue.`,
         fixRecommendation: 'Replace Windows-style paths with POSIX paths for Unix/macOS environments.',
       });
     }

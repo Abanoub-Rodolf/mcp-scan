@@ -104,6 +104,28 @@ export function redactText(input: string): string {
   return s;
 }
 
+// Echo positions (finding descriptions that quote the offending arg) need a
+// stricter pass than redactText: its length thresholds let short credentials
+// (under 20 chars) through verbatim, and these sites quote raw config text
+// by design. Substitution and complex-expression interiors are echoed as
+// shape only, 8+ char URL path segments are dropped, and any remaining
+// digit-bearing 8+ char token is treated as a credential. Over-redaction
+// here costs a little context in one finding, never a secret.
+export function redactEcho(input: string): string {
+  let s = redactText(input);
+  s = s.replace(/\$\([^)]*\)/g, '$(...)');
+  s = s.replace(/`[^`]*`/g, '`...`');
+  s = s.replace(/\$\{[^}]*\}/g, m => (/^\$\{[A-Za-z0-9_]+\}$/.test(m) ? m : '${...}'));
+  s = s.replace(URL_RE, u => {
+    const su = sanitizeUrl(u);
+    const m = su.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]*)(\/[^?#]*)?(.*)$/);
+    if (!m || !m[2]) return su;
+    return m[1] + m[2].replace(/[A-Za-z0-9._~%+-]{8,}/g, REDACTED) + (m[3] || '');
+  });
+  s = s.replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{8,}\b/g, REDACTED);
+  return s;
+}
+
 // Applies redactText to every string in a JSON-like value, keys excluded.
 const IDENTIFIER_KEYS = new Set(['configPath', 'server', 'client']);
 
