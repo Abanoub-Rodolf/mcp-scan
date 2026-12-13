@@ -141,7 +141,46 @@ test:
   extends: .node-matrix
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: *code-changes
+      changes:
+        - ".*"
+        - ".*/**/*"
+        - "*.{ts,js,cjs,mjs,jsx,tsx,json,jsonc,yml,yaml,toml,sh}"
+        - "**/*.ts"
+        - "**/*.js"
+        - "**/*.mjs"
+        - "**/*.json"
+        - ".gitlab-ci.yml"
+        - "package.json"
+        - "package-lock.json"
+        - "tsconfig*.json"
+        - "tsup.config.ts"
+        - "vitest.config.ts"
+        - "eslint.config.js"
+        - "action.yml"
+        - ".mcp-scan.json"
+        - "src/**/*"
+        - "tests/**/*"
+        - "scripts/**/*"
+        - "action/**/*"
+        - "eslint/**/*"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "**/*.css"
+        - "**/*.scss"
+        - "**/*.woff"
+        - "**/*.woff2"
+        - "**/*.ttf"
+        - "**/*.otf"
+        - "**/*.eot"
+        - "**/*.png"
+        - "**/*.jpg"
+        - "**/*.jpeg"
+        - "**/*.gif"
+        - "**/*.svg"
+        - "**/*.webp"
+        - "**/*.ico"
+        - "**/*.avif"
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - "*.md"
@@ -183,7 +222,46 @@ action-bundle:
   image: node:20
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: *code-changes
+      changes:
+        - ".*"
+        - ".*/**/*"
+        - "*.{ts,js,cjs,mjs,jsx,tsx,json,jsonc,yml,yaml,toml,sh}"
+        - "**/*.ts"
+        - "**/*.js"
+        - "**/*.mjs"
+        - "**/*.json"
+        - ".gitlab-ci.yml"
+        - "package.json"
+        - "package-lock.json"
+        - "tsconfig*.json"
+        - "tsup.config.ts"
+        - "vitest.config.ts"
+        - "eslint.config.js"
+        - "action.yml"
+        - ".mcp-scan.json"
+        - "src/**/*"
+        - "tests/**/*"
+        - "scripts/**/*"
+        - "action/**/*"
+        - "eslint/**/*"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "**/*.css"
+        - "**/*.scss"
+        - "**/*.woff"
+        - "**/*.woff2"
+        - "**/*.ttf"
+        - "**/*.otf"
+        - "**/*.eot"
+        - "**/*.png"
+        - "**/*.jpg"
+        - "**/*.jpeg"
+        - "**/*.gif"
+        - "**/*.svg"
+        - "**/*.webp"
+        - "**/*.ico"
+        - "**/*.avif"
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - "*.md"
