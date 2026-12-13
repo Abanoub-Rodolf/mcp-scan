@@ -110,8 +110,8 @@ build:
       # smart-ci-decision: docs-only MRs skip build; anything else runs it.
       if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
-        git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null || true
-        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null || true)
+        if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
         if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$' || true)" ]; then
           echo "smart-ci: only docs files changed, skipping build"
           exit 0
@@ -141,8 +141,8 @@ test:
       # smart-ci-decision: style/docs-only MRs skip test; anything else runs it.
       if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
-        git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null || true
-        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null || true)
+        if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
         if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || true)" ]; then
           echo "smart-ci: only style/docs files changed, skipping test"
           exit 0
@@ -152,8 +152,8 @@ test:
       # smart-ci-mode: two dots need only the two trees, so a depth-1 fetch
       # of the merge-base sha is enough for vitest --changed and the diff.
       base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
-      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
-        git fetch -q --depth=1 origin "$base" 2>/dev/null || true
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -z "${CI_COMMIT_TAG:-}" ] && [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
+        if ! git fetch -q --depth=1 origin "$base" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
       else
         base=""
       fi
@@ -186,8 +186,8 @@ action-bundle:
       # smart-ci-decision: style/docs-only MRs skip action-bundle; anything else runs it.
       if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
-        git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null || true
-        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null || true)
+        if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
         if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || true)" ]; then
           echo "smart-ci: only style/docs files changed, skipping action-bundle"
           exit 0
