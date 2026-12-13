@@ -113,7 +113,7 @@ build:
         if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
         changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
         grc=0
-        printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$' || grc=$?
+        printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$' || grc=$?
         if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
         if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
           echo "smart-ci: only docs files changed, skipping build"
@@ -163,15 +163,9 @@ test:
         if git cat-file -e "$base^{commit}" 2>/dev/null; then
           changed=$(git diff --no-renames --name-only "$base..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
           dgrc=0
-          printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$' || dgrc=$?
+          printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$' || dgrc=$?
           if [ "$dgrc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; base="";
           elif [ "$dgrc" -eq 1 ]; then md=1;
-          else
-            nondocs=$(printf '%s\n' "$changed" | grep -vE '^docs/|\.md$' || true)
-            sgrc=0
-            printf '%s\n' "$nondocs" | grep -qvE '\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || sgrc=$?
-            if [ "$sgrc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; base="";
-            elif [ "$sgrc" -eq 1 ]; then md=1; fi
           fi
           if [ "${md:-}" = 1 ]; then
             [ -f tests/lint/no-sleep.test.ts ] || { echo "smart-ci: listed md test missing: tests/lint/no-sleep.test.ts"; exit 1; }
@@ -215,7 +209,7 @@ action-bundle:
         if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
         changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
         grc=0
-        printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || grc=$?
+        printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || grc=$?
         if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
         if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
           echo "smart-ci: only style/docs files changed, skipping action-bundle"
