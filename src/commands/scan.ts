@@ -97,11 +97,39 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   }
   const minSeverity = SEVERITY_ORDER[minSeverityLevel];
 
+  const pushInvalidConfig = (toolName: string, configPath: string, description: string) => {
+    report.results.push({
+      serverName: toolName,
+      toolName,
+      configPath,
+      scanDurationMs: 0,
+      findings: [{
+        id: 'invalid-config',
+        severity: 'CRITICAL',
+        description,
+        fixRecommendation: 'Fix the config file, or point --config at a readable MCP config.',
+      }],
+    });
+    report.criticalCount++;
+  };
+
   for (const tool of tools) {
-    if (!tool.exists) continue;
+    if (!tool.exists) {
+      // Auto-detection skips tools that are not installed, but an explicit
+      // --config path that does not exist is a user error, not a clean scan.
+      if (options.config) {
+        pushInvalidConfig(tool.name, tool.configPath, `Config file not found: ${tool.configPath}`);
+      }
+      continue;
+    }
 
     const config = parseConfig(tool.configPath);
-    if (!config) continue;
+    if (!config) {
+      // The file exists but is empty or unparseable. Reporting zero
+      // findings here made `ci` exit 0 on a broken config.
+      pushInvalidConfig(tool.name, tool.configPath, `Could not parse config file: ${tool.configPath}`);
+      continue;
+    }
 
     const servers = extractServers(tool.name, tool.configPath, config);
     const activeServers = servers.filter(s => !s.disabled);

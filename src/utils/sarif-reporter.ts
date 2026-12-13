@@ -293,6 +293,11 @@ const SARIF_RULES: Record<string, { short: string, full: string, helpUri?: strin
      full: 'An internal scanner error occurred for this server.',
      helpUri: 'https://thynkq.com/docs/mcp-scan/rules/scanner-error'
   },
+  'invalid-config': {
+     short: 'Invalid config',
+     full: 'The MCP config file could not be read or parsed, so no servers were scanned.',
+     helpUri: 'https://thynkq.com/docs/mcp-scan/rules/invalid-config'
+  },
   'schema-bypass-risk': {
      short: 'Schema bypass risk',
      full: 'Schema allows additional properties.',
