@@ -137,39 +137,31 @@ test:
     paths:
       - node_modules/
     policy: pull
-  # MRs run only the tests vitest maps to the change; branch, tag and any
-  # pipeline without a usable base run the full suite via npm test.
+  # A docs-only MR runs the tests that read docs or the tracked file list.
+  # Everything else runs npm test (2 min): many suites read files, other tests
+  # or dist/ with no import of what changed, so a pick could miss them.
   script:
     - |
       if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
     - |
-      # smart-ci-mode: two dots need only the two trees, so a depth-1 fetch
-      # of the merge-base sha is enough for vitest --changed and the diff.
+      # smart-ci-mode: MR pipelines only, never tags. A failed fetch, diff or
+      # grep or an empty list runs everything.
       base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
+      run=""
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -z "${CI_COMMIT_TAG:-}" ] && [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
-        if ! git fetch -q --depth=1 origin "$base" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
-        if git cat-file -e "$base^{commit}" 2>/dev/null; then
-          changed=$(git diff --no-renames --name-only "$base..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
-          dgrc=0
-          printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$' || dgrc=$?
-          if [ "$dgrc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; base="";
-          elif [ "$dgrc" -eq 1 ]; then md=1;
-          fi
-          if [ "${md:-}" = 1 ]; then
-            [ -f tests/lint/no-sleep.test.ts ] || { echo "smart-ci: listed md test missing: tests/lint/no-sleep.test.ts"; exit 1; }
-            echo "affected: docs change, running md-subject test only"
-            npx vitest run tests/lint/no-sleep.test.ts
-            exit 0
-          fi
+        git fetch -q --depth=1 origin "$base" 2>/dev/null || echo "smart-ci: base fetch failed"
+        changed=$(git diff --no-renames --name-only "$base..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed"; changed=""; }
+        dgrc=0
+        printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$' || dgrc=$?
+        if [ -n "$changed" ] && [ "$dgrc" -eq 1 ]; then
+          run=$(git grep -lE '\.md|ls-files' -- 'tests/*.test.ts') || run=""
         fi
-      else
-        base=""
       fi
-      if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
-        echo "affected: vitest --changed $base"
-        npx vitest run --changed "$base"
+      if [ -n "$run" ]; then
+        echo "affected: only docs changed, running:"; echo "$run"
+        npx vitest run $run
       else
-        echo "affected: no usable base, full test run"
+        echo "affected: full test run"
         npm test
       fi
 
