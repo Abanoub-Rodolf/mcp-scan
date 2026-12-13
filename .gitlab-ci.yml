@@ -1,4 +1,5 @@
 default:
+  interruptible: true
   before_script:
     - npm ci
   # Runner-side failures only (image pull DNS timeouts, runner lost).
@@ -43,6 +44,8 @@ variables:
 # run the full 7-job matrix on every push. Only push pipelines are dropped:
 # schedules, API and web pipelines on the same branch still run.
 workflow:
+  auto_cancel:
+    on_new_commit: interruptible
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     # A conflicted MR gets no MR pipeline (GitLab behavior), so pushes to it run
@@ -84,7 +87,39 @@ build:
   stage: build
   image: node:${NODE_VERSION}
   extends: .node-matrix
-  rules: *mr-and-branch
+  # Docs-only MRs skip build/test/action-bundle; unknown paths fall through
+  # to the branch/tag rules and run. lint, typecheck and audit always run.
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: &code-changes
+        - ".*"
+        - ".*/**/*"
+        - "*.{ts,js,cjs,mjs,jsx,tsx,json,jsonc,yml,yaml,toml,sh,html,css,scss}"
+        - ".gitlab-ci.yml"
+        - "package.json"
+        - "package-lock.json"
+        - "tsconfig*.json"
+        - "tsup.config.ts"
+        - "vitest.config.ts"
+        - "eslint.config.js"
+        - "action.yml"
+        - ".mcp-scan.json"
+        - "src/**/*"
+        - "tests/**/*"
+        - "scripts/**/*"
+        - "action/**/*"
+        - "eslint/**/*"
+        - "assets/**/*"
+        - "notion-integration/**/*"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "*.md"
+        - "**/*.md"
+        - "docs/**/*"
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
   needs:
     - lint
   cache:
@@ -104,7 +139,18 @@ test:
   stage: test
   image: node:${NODE_VERSION}
   extends: .node-matrix
-  rules: *mr-and-branch
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: *code-changes
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "*.md"
+        - "**/*.md"
+        - "docs/**/*"
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
   needs:
     - build
   cache:
@@ -112,15 +158,41 @@ test:
     paths:
       - node_modules/
     policy: pull
+  # MRs run only the tests vitest maps to the change; branch, tag and any
+  # pipeline without a usable base run the full suite via npm test.
   script:
-    - npm test
+    - |
+      base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
+        git fetch -q --depth=100 origin "$base" 2>/dev/null || true
+      else
+        base=""
+      fi
+      if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+        echo "affected: vitest --changed $base"
+        npx vitest run --changed "$base"
+      else
+        echo "affected: no usable base, full test run"
+        npm test
+      fi
 
 # The shipped action bundle is committed, so a source change without a
 # rebuild (or a bundle that was never added) fails the MR, not the release.
 action-bundle:
   stage: test
   image: node:20
-  rules: *mr-and-branch
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: *code-changes
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "*.md"
+        - "**/*.md"
+        - "docs/**/*"
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
   needs:
     - build
   cache:
