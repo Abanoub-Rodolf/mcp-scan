@@ -111,7 +111,7 @@ function isExemptFromEntropy(str: string): boolean {
 export function scanSecrets(server: ResolvedServer): Finding[] {
   const findings: Finding[] = [];
   
-  const scanValue = (value: unknown, source: string, key?: string) => {
+  const scanValue = (value: string, source: string, key?: string) => {
     // Config files can carry non-string values (numbers, booleans, objects);
     // a single malformed entry must not abort the whole scan.
     if (typeof value !== 'string') return;

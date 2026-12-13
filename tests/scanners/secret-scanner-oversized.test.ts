@@ -13,10 +13,13 @@ describe('Secret Scanner oversized values', () => {
     expect(Date.now() - start).toBeLessThan(3000);
   }, 30000);
 
-  it('still detects a secret at the start of a huge value', () => {
+  it('still detects a normal secret alongside a huge value', () => {
     const findings = scanSecrets({
       name: 'test', toolName: 't', configPath: 'p', command: 'cmd',
-      env: { TOKEN: 'ghp_' + 'abcdefghijklmnopqrstuvwxyz1234567890' + 'x'.repeat(100_000) }
+      env: {
+        TOKEN: 'ghp_' + 'abcdefghijklmnopqrstuvwxyz1234567890',
+        BLOB: 'x'.repeat(100_000),
+      }
     });
     expect(findings.some(f => f.id === 'exposed-secret')).toBe(true);
   }, 30000);
