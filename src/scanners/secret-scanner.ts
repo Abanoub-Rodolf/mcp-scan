@@ -218,6 +218,15 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
     }
   }
 
+  // Scan HTTP headers: remote servers carry auth here, not in env
+  if (server.headers) {
+    for (const [key, value] of Object.entries(server.headers)) {
+      if (typeof value === 'string') {
+        scanValue(value, 'header', key);
+      }
+    }
+  }
+
   // Scan URL credentials (e.g. https://user:pass@host) when present
   if (server.url) {
     scanValue(server.url, 'server url');
