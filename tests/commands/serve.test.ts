@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { spawn } from 'child_process';
@@ -131,8 +131,7 @@ describe('mcp-scan serve stdout', () => {
     send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'scan_configs', arguments: { config_path: config } } });
     send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_detected_clients', arguments: {} } });
 
-    const deadline = Date.now() + 25000;
-    while (Date.now() < deadline && !/"id":4\b/.test(stdout)) await new Promise(r => setTimeout(r, 100));
+    await vi.waitFor(() => expect(/"id":4\b/.test(stdout)).toBe(true), { timeout: 25000, interval: 20 });
     child.stdin.end();
     await new Promise(r => child.on('close', r));
     fs.rmSync(tmp, { recursive: true, force: true });

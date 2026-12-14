@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -40,9 +40,8 @@ async function rpc(calls: { name: string; arguments: object }[], opts: { cwd?: s
   send({ jsonrpc: '2.0', method: 'notifications/initialized' });
   calls.forEach((c, i) => send({ jsonrpc: '2.0', id: i + 2, method: 'tools/call', params: c }));
   const last = calls.length + 1;
-  const deadline = Date.now() + 25000;
   const done = new RegExp(`"id":${last}\\b`);
-  while (Date.now() < deadline && !done.test(stdout)) await new Promise(r => setTimeout(r, 50));
+  await vi.waitFor(() => expect(done.test(stdout)).toBe(true), { timeout: 25000, interval: 20 });
   child.stdin.end();
   await new Promise(r => child.on('close', r));
   const msgs: Msg[] = stdout.split('\n').filter(Boolean).map(l => JSON.parse(l));
