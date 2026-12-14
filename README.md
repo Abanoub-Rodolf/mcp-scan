@@ -29,7 +29,7 @@ Publish an MCP server yourself? Get a public badge for its README:
 npx mcp-scan badge <your-npm-package-name>
 ```
 
-Prints a ready-to-paste Markdown snippet linking to a hosted scan report at thynkq.com. The command itself makes no network calls and needs no account, but the badge image is served by thynkq.com and loads whenever someone views the README. Every scan also prints a public report link for each server it found, whether or not you publish it yourself.
+Prints a ready-to-paste Markdown snippet linking to a hosted scan report at thynkq.com. The command itself makes no network calls and needs no account, but the badge image is served by thynkq.com and loads whenever someone views the README. In an interactive terminal, a scan may also print a public report link for a detected npm package.
 
 ---
 
@@ -85,7 +85,7 @@ mcp-scan automatically detects configurations for **17 AI tool clients**:
 - **Network Egress Monitor**: See every endpoint your servers contact
 - **Privacy Assessment**: One-command PII and compliance report
 - **Policy Engine**: Custom security rules in `.mcp-scan-policy.yml`
-- **Compliance Mapping**: SOC 2, GDPR, HIPAA, PCI-DSS, NIST 800-53
+- **Compliance Mapping**: SOC 2, GDPR, HIPAA, PCI-DSS, NIST CSF
 - **SBOM Generation**: CycloneDX and SPDX output
 - **CI/CD Integration**: Scan on every PR with SARIF output for GitHub, GitLab, and most security tools
 - **16 scanners**: Secrets, supply chain, prompt injection, data flow, and more
@@ -104,7 +104,7 @@ npx mcp-scan@latest --json
 # Privacy impact assessment and data map
 npx mcp-scan@latest privacy
 
-# Compliance report (SOC 2, GDPR, HIPAA, PCI-DSS, NIST 800-53)
+# Compliance report (SOC 2, GDPR, HIPAA, PCI-DSS, NIST CSF)
 npx mcp-scan@latest compliance
 
 # Software Bill of Materials (CycloneDX or SPDX)
@@ -194,11 +194,11 @@ A policy file that exists but can't be used stops the scan (error on stderr nami
 
 | Framework | Controls Covered |
 |-----------|-----------------|
-| SOC 2 | CC6.1, CC6.6, CC6.7, CC7.1 |
-| GDPR | Art. 25, Art. 32, Art. 33 |
-| HIPAA | 164.312(a)(1), 164.312(e)(1) |
-| PCI-DSS | Req. 6, Req. 10, Req. 11 |
-| NIST 800-53 | CA-7, RA-5, SA-11, SI-2 |
+| SOC 2 | CC6.1, CC6.6, CC6.7, CC7.2, CC8.1, CC9.1, A1.1 |
+| GDPR | Art. 5, Art. 13, Art. 17, Art. 25, Art. 32, Art. 33, Art. 44 |
+| HIPAA | 164.308(a)(1), 164.312(a)(1), 164.312(a)(2)(iv), 164.312(b), 164.312(c)(1), 164.312(e)(1) |
+| PCI-DSS | Req 3, Req 4, Req 6, Req 7, Req 10, Req 12 |
+| NIST CSF | ID.AM-1, PR.AC-1, PR.DS-1, PR.DS-2, DE.CM-1, RS.MI-1, PR.IP-1 |
 
 ---
 

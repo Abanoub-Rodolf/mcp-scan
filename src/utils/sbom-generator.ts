@@ -1,5 +1,22 @@
 import { ScanReport } from '../types/scan-result.js';
+import { readFileSync } from 'fs';
 import { v4 as uuidv4 } from 'uuid';
+
+// Source tree and bundled dist/ sit at different depths, so try both
+// package.json locations; the published package always ships one.
+function packageVersion(): string {
+  for (const rel of ['../../package.json', '../package.json']) {
+    try {
+      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8'));
+      if (typeof pkg.version === 'string') return pkg.version;
+    } catch (_e) {
+      // try the next candidate
+    }
+  }
+  return 'unknown';
+}
+
+const FALLBACK_VERSION = packageVersion();
 
 interface CycloneDXComponent {
   type: string;
@@ -35,7 +52,7 @@ interface CycloneDXBom {
 }
 
 export async function generateSbom(report: ScanReport, options: { includeFindings?: boolean } = {}): Promise<CycloneDXBom> {
-  const version = report.version || '2.0.0';
+  const version = report.version || FALLBACK_VERSION;
   const timestamp = new Date().toISOString();
 
   // Vulnerability references resolve via affects[].ref matching bomRef, so
@@ -132,7 +149,7 @@ export function generateSpdx(report: ScanReport): string {
     'SPDXID: SPDXRef-DOCUMENT',
     'DocumentName: mcp-scan-sbom',
     `DocumentNamespace: ${docNamespace}`,
-    `Creator: Tool: mcp-scan-${report.version || '2.0.0'}`,
+    `Creator: Tool: mcp-scan-${report.version || FALLBACK_VERSION}`,
     `Created: ${timestamp}`,
     '',
   ];
