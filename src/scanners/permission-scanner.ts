@@ -1,7 +1,7 @@
 import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 
-const DANGEROUS_PATHS = ['/', '~', '/etc', '/var', '/usr'];
+const DANGEROUS_PATHS = ['/', '/etc', '/var', '/usr'];
 const SENSITIVE_PATHS = ['.ssh', '.aws', '.gnupg', '.env', '.kube', '.docker', '.npmrc', '.netrc', '.config', 'credentials', 'id_rsa', 'id_ed25519'];
 const BROAD_PATHS = ['/Users', '/home', '/root'];
 
@@ -44,7 +44,15 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
     const value = arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg;
     if (!value) continue;
 
-    if (DANGEROUS_PATHS.some(p => value === p || value.startsWith(p + '/'))) {
+    if (SENSITIVE_PATHS.some(p => value.includes(p))) {
+        findings.push({
+            id: 'excessive-permissions',
+            severity: 'HIGH',
+            description: `Server requests access to sensitive path: '${value}'.`,
+            fixRecommendation: `Restrict access to a specific, non-sensitive directory.`,
+            fixable: false
+        });
+    } else if (DANGEROUS_PATHS.some(p => value === p || value.startsWith(p + '/'))) {
       // Exact match missed '/etc/passwd', '/usr/bin', '/var/log' and
       // prefixed forms like --dir=/; anything under those roots is
       // equally dangerous.
@@ -55,18 +63,34 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
         fixRecommendation: `Restrict access to a specific, non-sensitive directory.`,
         fixable: false
       });
-    } else if (SENSITIVE_PATHS.some(p => value.includes(p))) {
-        findings.push({
-            id: 'excessive-permissions',
-            severity: 'HIGH',
-            description: `Server requests access to sensitive path: '${value}'.`,
-            fixRecommendation: `Restrict access to a specific, non-sensitive directory.`,
-            fixable: false
-        });
-    } else if (BROAD_PATHS.some(p => value.startsWith(p) && value.split('/').length <= 3)) {
+    } else if (value === '~' || value === '~/' || /^~[^/]+$/.test(value)) {
+      // TQ-S-03 ticket 3: the bare home directory, unlike a named folder
+      // under it. "~" used to prefix-match every "~/..." path at HIGH.
       findings.push({
-        id: 'broad-filesystem-access',
-        severity: 'MEDIUM',
+        id: 'excessive-permissions',
+        severity: 'HIGH',
+        description: `Server requests access to the home directory: '${value}'.`,
+        fixRecommendation: `Restrict access to a specific, non-sensitive directory.`,
+        fixable: false
+      });
+    } else if (value.startsWith('~/')) {
+      const segments = value.slice(2).split('/').filter(Boolean);
+      if (segments.length === 1) {
+        findings.push({
+          id: 'broad-filesystem-access',
+          severity: 'MEDIUM',
+          description: `Server requests broad filesystem access: '${value}'.`,
+          fixRecommendation: `Restrict access to a narrower project directory.`,
+          fixable: false
+        });
+      }
+      // Two or more named segments (~/projects/alpha) is a scoped folder.
+    } else if (BROAD_PATHS.some(p => value.startsWith(p) && value.split('/').length <= 3)) {
+      // A bare home directory (/Users/<user>) or its parent is the whole
+      // account, so it grades with the dangerous paths, not below them.
+      findings.push({
+        id: 'excessive-permissions',
+        severity: 'HIGH',
         description: `Server requests broad filesystem access: '${value}'.`,
         fixRecommendation: `Restrict access to a narrower project directory.`,
         fixable: false
