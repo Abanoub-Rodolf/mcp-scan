@@ -7,8 +7,36 @@ const BROAD_PATHS = ['/Users', '/home', '/root'];
 
 export function scanPermissions(server: ResolvedServer): Finding[] {
   const findings: Finding[] = [];
-  
+
   if (!server.args) return findings;
+
+  // Docker launches (TQ-S-03 ticket 2): a privileged container or a mount of
+  // the host root filesystem hands the server the whole machine.
+  const bareCommand = (server.command || '').split(/[\\/]/).pop()!.replace(/\.(cmd|exe|bat|ps1)$/i, '').toLowerCase();
+  if (bareCommand === 'docker') {
+    const args = (Array.isArray(server.args) ? server.args : []).filter((a): a is string => typeof a === 'string');
+    const reasons: string[] = [];
+    if (args.includes('--privileged')) reasons.push('--privileged');
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if ((a === '-v' || a === '--volume') && i + 1 < args.length && args[i + 1].split(':')[0] === '/') {
+        reasons.push(`host root mount '${args[i + 1]}'`);
+      } else if (a.startsWith('--volume=') && a.slice('--volume='.length).split(':')[0] === '/') {
+        reasons.push(`host root mount '${a.slice('--volume='.length)}'`);
+      } else if (a.startsWith('-v/') && a.slice(2).split(':')[0] === '/') {
+        reasons.push(`host root mount '${a.slice(2)}'`);
+      }
+    }
+    if (reasons.length > 0) {
+      findings.push({
+        id: 'excessive-permissions',
+        severity: 'HIGH',
+        description: `Docker launch grants excessive host access (${[...new Set(reasons)].join(', ')}).`,
+        fixRecommendation: 'Drop --privileged and mount only the specific host directories the server needs.',
+        fixable: false,
+      });
+    }
+  }
 
   for (const arg of server.args) {
     if (typeof arg !== 'string') continue;

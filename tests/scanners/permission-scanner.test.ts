@@ -28,3 +28,29 @@ describe('Permission Scanner', () => {
     expect(findings).toHaveLength(0);
   });
 });
+
+describe('Permission Scanner docker launches (TQ-S-03 ticket 2)', () => {
+  it('flags docker --privileged as HIGH', () => {
+    const findings = scanPermissions({
+      name: 'test', toolName: 't', configPath: 'p', command: 'docker',
+      args: ['run', '--privileged', 'example/image:latest'],
+    });
+    expect(findings.some(f => f.id === 'excessive-permissions' && f.severity === 'HIGH')).toBe(true);
+  });
+
+  it('flags a host root mount as HIGH', () => {
+    const findings = scanPermissions({
+      name: 'test', toolName: 't', configPath: 'p', command: 'docker',
+      args: ['run', '-v', '/:/host', 'example/image:latest'],
+    });
+    expect(findings.some(f => f.id === 'excessive-permissions' && f.severity === 'HIGH')).toBe(true);
+  });
+
+  it('passes an ordinary docker launch with a scoped volume', () => {
+    const findings = scanPermissions({
+      name: 'test', toolName: 't', configPath: 'p', command: 'docker',
+      args: ['run', '--rm', '-v', '/data:/data', 'example/image:1.0.0'],
+    });
+    expect(findings).toHaveLength(0);
+  });
+});
