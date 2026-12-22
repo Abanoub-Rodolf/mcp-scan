@@ -6,7 +6,7 @@ import { generateSarif } from './utils/sarif-reporter.js';
 import { generateSbom, generateSpdx } from './utils/sbom-generator.js';
 import { scanRegistry } from './scanners/registry-scanner.js';
 import { scanTyposquat } from './scanners/typosquat-scanner.js';
-import { scanPackageDeep } from './scanners/package-scanner.js';
+import { scanPackageDeep, scanPinning } from './scanners/package-scanner.js';
 import { scanSupplyChain } from './scanners/supply-chain-scanner.js';
 import { scanLicense } from './scanners/license-scanner.js';
 import { scanAst } from './scanners/ast-scanner.js';
@@ -35,6 +35,7 @@ export {
   scanRegistry,
   scanTyposquat,
   scanPackageDeep,
+  scanPinning,
   scanSupplyChain,
   scanLicense,
   // Code-level checks. Take a ResolvedServer, so a caller that wants to

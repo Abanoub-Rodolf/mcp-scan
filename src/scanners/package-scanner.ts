@@ -249,6 +249,68 @@ export function parsePackageSpec(spec: string): { name: string; versionSpec: str
   return { name, versionSpec };
 }
 
+/**
+ * Config-only pinning check (TQ-S-03 ticket 1). "@latest" (or "@*") means
+ * "whatever ships tomorrow", so it is graded HIGH. A missing version is
+ * MEDIUM: most documented example configs ship unpinned, and HIGH there
+ * would fail roughly a third of official README configs (measured in
+ * study-evidence/README-MEASURE.md). Ranges like ^1.2.3 count as pinned.
+ * Grades every candidate npxPackageCandidates returns, so a hidden
+ * --package spec cannot slip an unpinned package past the check.
+ */
+export function scanPinning(server: ResolvedServer): Finding[] {
+  const cmd = launcher(server.command);
+  let specs: string[] = [];
+  if (cmd === 'npx' || cmd === 'npm') {
+    specs = npxPackageCandidates(server.args, server.command);
+  } else if (cmd === 'uvx' || cmd === 'bunx') {
+    const list = (Array.isArray(server.args) ? server.args : [])
+      .filter((a): a is string => typeof a === 'string');
+    const valueFlags = new Set(['--from', '--with', '--python', '-p', '--directory', '--from-file']);
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (valueFlags.has(a)) { i++; continue; }
+      if (a.startsWith('-')) continue;
+      specs = [a];
+      break;
+    }
+  } else {
+    return [];
+  }
+
+  const findings: Finding[] = [];
+  for (const spec of [...new Set(specs)]) {
+    const m = spec.match(/@([^/@]*)$/);
+    const version = m ? m[1] : null;
+    if (version === 'latest' || version === '*') {
+      findings.push({
+        id: 'unpinned-package',
+        severity: 'HIGH',
+        description: `Package '${spec}' tracks the latest release with no version pin. Every run can install different code.`,
+        fixRecommendation: 'Pin an exact version, for example pkg@1.2.3.',
+        fixable: false,
+      });
+    } else if (version === null) {
+      findings.push({
+        id: 'unpinned-package',
+        severity: 'MEDIUM',
+        description: `Package '${spec}' has no version pin. The installed version can change without the config changing.`,
+        fixRecommendation: 'Pin an exact version, for example pkg@1.2.3.',
+        fixable: false,
+      });
+    } else if (['next', 'beta', 'canary', 'nightly'].includes(version)) {
+      findings.push({
+        id: 'unpinned-package',
+        severity: 'MEDIUM',
+        description: `Package '${spec}' follows the floating '${version}' tag instead of a fixed version.`,
+        fixRecommendation: 'Pin an exact version, for example pkg@1.2.3.',
+        fixable: false,
+      });
+    }
+  }
+  return findings;
+}
+
 const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9-][a-z0-9-._~]*\/)?[a-z0-9][a-z0-9-._~]*$/;
 
 /**
