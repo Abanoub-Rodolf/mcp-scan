@@ -1,0 +1,243 @@
+{
+  "by_version_state": {
+    "missing": 10,
+    "other": 14,
+    "pinned": 2,
+    "remote": 6
+  },
+  "latest_count": 0,
+  "latest_newly_red_if_high": 0,
+  "missing_version_count": 10,
+  "missing_version_newly_red_if_high": 10,
+  "red_today_at_high": 1,
+  "rows": [
+    {
+      "finding_ids": [],
+      "id": "everything-01",
+      "red_today_high": false,
+      "server": "everything",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "everything-02",
+      "red_today_high": false,
+      "server": "everything",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-01",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-02",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-03",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-04",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-05",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-06",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "remote"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-07",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "fetch-08",
+      "red_today_high": false,
+      "server": "fetch",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "filesystem-01",
+      "red_today_high": false,
+      "server": "filesystem",
+      "version_state": "remote"
+    },
+    {
+      "finding_ids": [],
+      "id": "filesystem-02",
+      "red_today_high": false,
+      "server": "filesystem",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "filesystem-03",
+      "red_today_high": false,
+      "server": "filesystem",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "filesystem-04",
+      "red_today_high": false,
+      "server": "filesystem",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "git-01",
+      "red_today_high": false,
+      "server": "git",
+      "version_state": "remote"
+    },
+    {
+      "finding_ids": [
+        "data-controls-encryption-gap",
+        "data-controls-pii"
+      ],
+      "id": "git-02",
+      "red_today_high": true,
+      "server": "git",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "git-03",
+      "red_today_high": false,
+      "server": "git",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "memory-01",
+      "red_today_high": false,
+      "server": "memory",
+      "version_state": "remote"
+    },
+    {
+      "finding_ids": [],
+      "id": "memory-02",
+      "red_today_high": false,
+      "server": "memory",
+      "version_state": "pinned"
+    },
+    {
+      "finding_ids": [],
+      "id": "memory-03",
+      "red_today_high": false,
+      "server": "memory",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "memory-04",
+      "red_today_high": false,
+      "server": "memory",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "memory-05",
+      "red_today_high": false,
+      "server": "memory",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "memory-06",
+      "red_today_high": false,
+      "server": "memory",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "memory-07",
+      "red_today_high": false,
+      "server": "memory",
+      "version_state": "pinned"
+    },
+    {
+      "finding_ids": [],
+      "id": "sequentialthinking-01",
+      "red_today_high": false,
+      "server": "sequentialthinking",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "sequentialthinking-02",
+      "red_today_high": false,
+      "server": "sequentialthinking",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "sequentialthinking-03",
+      "red_today_high": false,
+      "server": "sequentialthinking",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "sequentialthinking-04",
+      "red_today_high": false,
+      "server": "sequentialthinking",
+      "version_state": "remote"
+    },
+    {
+      "finding_ids": [],
+      "id": "time-01",
+      "red_today_high": false,
+      "server": "time",
+      "version_state": "missing"
+    },
+    {
+      "finding_ids": [],
+      "id": "time-02",
+      "red_today_high": false,
+      "server": "time",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "time-03",
+      "red_today_high": false,
+      "server": "time",
+      "version_state": "other"
+    },
+    {
+      "finding_ids": [],
+      "id": "time-04",
+      "red_today_high": false,
+      "server": "time",
+      "version_state": "remote"
+    }
+  ],
+  "total_configs": 32
+}

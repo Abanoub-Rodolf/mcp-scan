@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "memory": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "-v",
+        "claude-memory-data:/data",
+        "-e",
+        "MEMORY_FILE_PATH=/data/memory.jsonl",
+        "--rm",
+        "mcp/memory"
+      ]
+    }
+  }
+}
