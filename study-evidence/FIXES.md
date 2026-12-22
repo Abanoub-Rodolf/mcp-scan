@@ -30,3 +30,9 @@ Per class: broad 50/50, exposed_secret 50/50, typosquat 50/50, unpinned 25/50
 (@latest half at HIGH, missing half MEDIUM by the pick above). This is a
 regression score on configs the fixes were written against, not the published
 after number. That needs the unseen set.
+
+Final full suite after all fixes (npm test): 1788 passed, 1 failed, 1789 total.
+The 1 failure is the same proxy-lifecycle timing test that failed at baseline
+(it passes alone; see baseline note above). Golden CLI files were refreshed in
+a follow-up commit after the pinning rule changed fixture output: the golden
+diff adds only unpinned-package findings (6 lines).
