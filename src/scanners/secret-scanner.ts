@@ -201,9 +201,13 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
     if (!foundPattern && graded.length >= MIN_ENTROPY_VALUE_LENGTH) {
       const entropy = calculateEntropy(graded);
       if (entropy > MIN_ENTROPY_BITS_PER_CHAR && !isExemptFromEntropy(graded)) {
+        // TQ-S-03 ticket 4: a bare high-entropy value is ambiguous on its
+        // own, but nobody names a benign variable AWS_SECRET_ACCESS_KEY.
+        // Credential-like key names remove the ambiguity, so grade HIGH.
+        const credentialKey = !!key && /(secret|token|password|passwd|credential|api[_-]?key|access[_-]?key)/i.test(key);
         findings.push({
           id: 'high-entropy-value',
-          severity: 'MEDIUM',
+          severity: credentialKey ? 'HIGH' : 'MEDIUM',
           description: `High-entropy string (${entropy.toFixed(2)} bits/char) detected in ${source}${key ? ` '${key}'` : ''}. This might be an undocumented secret.`,
           fixRecommendation: 'Check whether this value is a sensitive credential. If so, move it to an environment variable.'
         });

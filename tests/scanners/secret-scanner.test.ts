@@ -316,3 +316,27 @@ describe('Secret Scanner', () => {
     });
   });
 });
+
+describe('Secret Scanner entropy under credential-like keys (TQ-S-03 ticket 4)', () => {
+  const bareSecret = 'kX9f2Qw7Lp4Zm8Rt3Vb6Nc1Hs5Jd0Yh3Fg6Kq9w'; // 40 chars, no known pattern
+
+  it('grades a bare high-entropy value HIGH under AWS_SECRET_ACCESS_KEY', () => {
+    const findings = scanSecrets({
+      name: 'test', toolName: 't', configPath: 'p', command: 'cmd',
+      env: { AWS_SECRET_ACCESS_KEY: bareSecret },
+    });
+    const f = findings.find(x => x.id === 'high-entropy-value');
+    expect(f).toBeDefined();
+    expect(f!.severity).toBe('HIGH');
+  });
+
+  it('keeps the same value at MEDIUM under a neutral key name', () => {
+    const findings = scanSecrets({
+      name: 'test', toolName: 't', configPath: 'p', command: 'cmd',
+      env: { EXAMPLE_SETTING: bareSecret },
+    });
+    const f = findings.find(x => x.id === 'high-entropy-value');
+    expect(f).toBeDefined();
+    expect(f!.severity).toBe('MEDIUM');
+  });
+});
