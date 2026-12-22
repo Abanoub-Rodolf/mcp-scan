@@ -36,6 +36,21 @@ export function scanTyposquat(server: ResolvedServer): Finding[] {
   if (cmd === 'npx' || cmd === 'npm') {
     const pkgArg = npxPackageArg(server.args, server.command);
     if (pkgArg) packageName = pkgArg;
+  } else if (cmd === 'uvx' || cmd === 'bunx') {
+    // TQ-S-03 ticket 5: uvx launches were never graded, because the package
+    // name sits in the args, not in the command. --from names it directly.
+    const list = (Array.isArray(server.args) ? server.args : [])
+      .filter((a): a is string => typeof a === 'string');
+    const valueFlags = new Set(['--with', '--python', '-p', '--directory']);
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a === '--from' && i + 1 < list.length) { packageName = list[i + 1]; break; }
+      if (a.startsWith('--from=')) { packageName = a.slice('--from='.length); break; }
+      if (valueFlags.has(a)) { i++; continue; }
+      if (a.startsWith('-')) continue;
+      packageName = a;
+      break;
+    }
   } else {
     packageName = server.command || '';
   }

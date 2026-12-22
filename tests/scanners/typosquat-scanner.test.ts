@@ -61,3 +61,37 @@ describe('Typosquat Scanner', () => {
     expect(findings).toHaveLength(0);
   });
 });
+
+describe('Typosquat Scanner unscoped names and uvx (TQ-S-03 ticket 5)', () => {
+  it('flags a misspelling of mcp-server-fetch over uvx', () => {
+    const findings = scanTyposquat({
+      name: 'test', toolName: 't', configPath: 'p', command: 'uvx',
+      args: ['mcp-server-ftch'],
+    });
+    expect(findings.some(f => f.id === 'typosquat-detection')).toBe(true);
+  });
+
+  it('flags mcpserver-fetch (missing hyphen) over npx', () => {
+    const findings = scanTyposquat({
+      name: 'test', toolName: 't', configPath: 'p', command: 'npx',
+      args: ['-y', 'mcpserver-fetch'],
+    });
+    expect(findings.some(f => f.id === 'typosquat-detection')).toBe(true);
+  });
+
+  it('flags mcp-serer-fetch (missing letter) over npx', () => {
+    const findings = scanTyposquat({
+      name: 'test', toolName: 't', configPath: 'p', command: 'npx',
+      args: ['-y', 'mcp-serer-fetch'],
+    });
+    expect(findings.some(f => f.id === 'typosquat-detection')).toBe(true);
+  });
+
+  it('passes the exact mcp-server-fetch over uvx', () => {
+    const findings = scanTyposquat({
+      name: 'test', toolName: 't', configPath: 'p', command: 'uvx',
+      args: ['mcp-server-fetch'],
+    });
+    expect(findings.some(f => f.id === 'typosquat-detection')).toBe(false);
+  });
+});

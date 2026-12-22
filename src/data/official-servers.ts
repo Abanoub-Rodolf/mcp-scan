@@ -32,6 +32,7 @@ export const OFFICIAL_SERVERS = new Set([
 
 // Well-known and widely trusted community/company servers
 export const TRUSTED_COMMUNITY_SERVERS = new Set([
+  'mcp-server-fetch',
   'mcp-server-github',
   'mcp-server-postgresql',
   'mcp-server-puppeteer',
