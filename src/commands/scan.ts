@@ -37,7 +37,13 @@ import { logger } from '../utils/logger.js';
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const startTime = Date.now();
 
+  // CI scans are stateless (TQ-S-03 ticket 6): they neither read nor write
+  // the audit log/baseline state under ~/.mcp-scan, so a gate run on a fresh
+  // machine produces the report and leaves the machine untouched.
+  const statelessCi = !!options.ci;
+
   // Before any work: a key path that is not a file cannot be fixed mid-scan.
+  // This check only reads, so CI keeps it (fail closed) while writing nothing.
   assertBaselineKeyUsable();
   
   // Both policies load before anything is scanned or written: a broken one
@@ -327,8 +333,9 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     }
   }
 
-  // 17. Server Fingerprinting (Mutation Check)
-  const mutations = checkFingerprints(report.results);
+  // 17. Server Fingerprinting (Mutation Check). Skipped in CI mode: the
+  // baseline store is state, and a stateless gate run must not touch it.
+  const mutations = statelessCi ? {} : checkFingerprints(report.results);
   for (const result of report.results) {
     const serverKey = fingerprintKey(result);
     if (mutations[serverKey]) {
@@ -370,7 +377,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     }
   }
 
-  logScan(report);
+  if (!statelessCi) logScan(report);
 
   if (options.sarif) {
     writeSarifReport(report, options.sarif);
