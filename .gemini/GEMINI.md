@@ -279,7 +279,7 @@ All tests must pass. Build must be clean. Then commit the phase.
 | Config paths | `src/config/paths.ts` |
 | Scan logic | `src/commands/scan.ts` |
 | Scanners dir | `src/scanners/` |
-| Author | Abanoub Rodolf Boctor <abanoub.rodolf@gmail.com> |
+| Author | Abanoub Rodolf Boctor <rodolf@thynkq.com> |
 
 ## Brand Colors
 ```

@@ -71,5 +71,5 @@ Create `.github/workflows/ci.yml`:
 ## Git author for all commits:
 ```
 git config user.name "Abanoub Rodolf Boctor"
-git config user.email "abanoub.rodolf@gmail.com"
+git config user.email "rodolf@thynkq.com"
 ```

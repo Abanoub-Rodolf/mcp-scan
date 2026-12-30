@@ -154,7 +154,7 @@ feat(scan): add --ugig flag for explicit marketplace link
 docs: add --ugig to CLI reference and update integrations table
 ```
 
-Author: `Abanoub Rodolf Boctor <abanoub.rodolf@gmail.com>`
+Author: `Abanoub Rodolf Boctor <rodolf@thynkq.com>`
 No AI attribution in commits, comments, or code.
 
 ---

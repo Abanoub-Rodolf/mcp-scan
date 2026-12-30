@@ -176,5 +176,5 @@ tool configs under "Project Local", causing false duplicate-server
 findings. Resolve all paths before comparison and skip already-seen files.
 ```
 
-Author: `Abanoub Rodolf Boctor <abanoub.rodolf@gmail.com>`
+Author: `Abanoub Rodolf Boctor <rodolf@thynkq.com>`
 No AI attribution in commits, comments, or code.

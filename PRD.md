@@ -78,5 +78,5 @@ node dist/index.js --json  # JSON mode must be unaffected
 
 ## Author
 
-Abanoub Rodolf Boctor <abanoub.rodolf@gmail.com>
+Abanoub Rodolf Boctor <rodolf@thynkq.com>
 No AI attribution in commits, comments, or code.

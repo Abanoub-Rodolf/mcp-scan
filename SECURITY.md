@@ -4,7 +4,7 @@ mcp-scan is a security tool and we take your security seriously.
 
 ## Vulnerability reporting
 
-If you discover a security vulnerability, please send an email to **abanoub.rodolf@gmail.com**.
+If you discover a security vulnerability, please send an email to **security@thynkq.com**.
 
 Please include:
 - A description of the vulnerability.
@@ -39,4 +39,4 @@ Fixed vulnerabilities are documented with advisory IDs in the format MCP-SCAN-YY
 
 ## Contact
 
-Abanoub Rodolf Boctor -- [abanoub.rodolf@gmail.com](mailto:abanoub.rodolf@gmail.com)
+Abanoub Rodolf Boctor -- [security@thynkq.com](mailto:security@thynkq.com)

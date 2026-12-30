@@ -2,7 +2,7 @@
 
 **Goal:** Upgrade the terminal output from functional to premium. Think Vercel CLI meets Snyk meets Apple. Every character placement is intentional.
 
-**Author:** Abanoub Rodolf Boctor <abanoub.rodolf@gmail.com>
+**Author:** Abanoub Rodolf Boctor <rodolf@thynkq.com>
 **No AI attribution** in commits, comments, or code.
 
 ---
@@ -290,5 +290,5 @@ docs: update README demo output
 chore: bump version to 1.0.3
 ```
 
-Author: `Abanoub Rodolf Boctor <abanoub.rodolf@gmail.com>`
+Author: `Abanoub Rodolf Boctor <rodolf@thynkq.com>`
 No AI attribution anywhere.
