@@ -4,6 +4,7 @@ export interface McpServerEntry {
   url?: string;
   type?: string;
   env?: Record<string, string>;
+  headers?: Record<string, string>;
   disabled?: boolean;
   description?: string;
   schema?: any;
