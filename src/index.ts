@@ -1,3 +1,4 @@
+import { maskText } from './utils/mask.js';
 import { Command } from 'commander';
 import { readFileSync } from 'fs';
 import chalk from 'chalk';
@@ -304,6 +305,6 @@ program.parseAsync().catch((err) => {
     return;
   }
   if (!(err instanceof PolicyError)) throw err;
-  console.error(chalk.red.bold('✖ ERROR:'), err.message);
+  console.error(chalk.red.bold('✖ ERROR:'), maskText(String(err.message)));
   process.exitCode = EXIT_POLICY_ERROR;
 });

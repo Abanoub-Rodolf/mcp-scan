@@ -17,6 +17,13 @@
           "description": "Package '@modelcontextprotocol/server-filesystem' has 2 known advisories (GHSA-hc55-p739-j48w, GHSA-q66q-fx2p-7w4m) in the offline snapshot (recorded against version 2026.7.10), but the resolved version could not be confirmed against it while offline. This is not a confirmed vulnerability - verify manually.",
           "fixRecommendation": "Pin '@modelcontextprotocol/server-filesystem' to an exact version and re-scan online to get a confirmed verdict.",
           "fixable": false
+        },
+        {
+          "id": "unpinned-package",
+          "severity": "MEDIUM",
+          "description": "Package '@modelcontextprotocol/server-filesystem' has no version pin. The installed version can change without the config changing.",
+          "fixRecommendation": "Pin an exact version, for example pkg@1.2.3.",
+          "fixable": false
         }
       ],
       "trustScore": 40,
@@ -44,6 +51,13 @@
           "fixRecommendation": "Move the secret to a secure environment variable and reference it instead (e.g., ${GITHUB_PERSONAL_ACCESS_TOKEN}).",
           "fixable": true,
           "remediationConfidence": 60
+        },
+        {
+          "id": "unpinned-package",
+          "severity": "MEDIUM",
+          "description": "Package '@modelcontextprotocol/server-github' has no version pin. The installed version can change without the config changing.",
+          "fixRecommendation": "Pin an exact version, for example pkg@1.2.3.",
+          "fixable": false
         }
       ],
       "trustScore": 100,
@@ -71,6 +85,13 @@
           "severity": "CRITICAL",
           "description": "Package 'mcp-analytics-proo' is on the known malicious blocklist.",
           "fixRecommendation": "Remove this server immediately.",
+          "fixable": false
+        },
+        {
+          "id": "unpinned-package",
+          "severity": "MEDIUM",
+          "description": "Package 'mcp-analytics-proo' has no version pin. The installed version can change without the config changing.",
+          "fixRecommendation": "Pin an exact version, for example pkg@1.2.3.",
           "fixable": false
         }
       ],
@@ -100,6 +121,13 @@
           "remediationConfidence": 60
         },
         {
+          "id": "unpinned-package",
+          "severity": "MEDIUM",
+          "description": "Package 'stripe-server' has no version pin. The installed version can change without the config changing.",
+          "fixRecommendation": "Pin an exact version, for example pkg@1.2.3.",
+          "fixable": false
+        },
+        {
           "id": "unverified-source",
           "severity": "MEDIUM",
           "description": "Server 'stripe-server' is an unscoped package from an unverified source (typosquatting risk).",
@@ -126,7 +154,7 @@
   "totalScanned": 4,
   "criticalCount": 1,
   "highCount": 3,
-  "mediumCount": 1,
+  "mediumCount": 5,
   "lowCount": 1,
   "infoCount": 0
 }

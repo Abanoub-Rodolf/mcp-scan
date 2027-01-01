@@ -2,10 +2,10 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { KNOWN_MALICIOUS_PACKAGES } from '../data/known-malicious.js';
 import { OFFICIAL_SERVERS, TRUSTED_COMMUNITY_SERVERS } from '../data/official-servers.js';
-import { parsePackageSpec, resolveEffectiveVersion, npxPackageArg, NPX_BOOL_OPTS, launcher } from './package-scanner.js';
+import { parsePackageSpec, resolveEffectiveVersion, NPX_BOOL_OPTS, launcher } from './package-scanner.js';
+import { primaryNpm, mentionedNames, isRunner, onlineName } from '../utils/launch-spec.js';
 import { fetchWithTimeout } from '../utils/fetch-with-timeout.js';
 import { logger } from '../utils/logger.js';
-import semver from 'semver';
 
 interface NpmVersionDoc {
   dist?: {
@@ -16,7 +16,7 @@ interface NpmVersionDoc {
 
 interface NpmPackument {
   'dist-tags'?: Record<string, string>;
-  versions?: Record<string, unknown>;
+  versions?: Record<string, NpmVersionDoc>;
 }
 
 // A scan run often resolves the same package for several server entries
@@ -46,35 +46,28 @@ function fetchPackument(packageName: string): Promise<NpmPackument | null> {
   });
 }
 
-function fetchVersionDoc(packageName: string, version: string): Promise<NpmVersionDoc | null> {
-  return cached(versionDocCache, `${packageName}@${version}`, async () => {
-    const res = await fetchWithTimeout(
-      `https://registry.npmjs.org/${encodeURIComponent(packageName)}/${encodeURIComponent(version)}`,
-      {},
-      8000
-    );
+function fetchLatestDoc(packageName: string): Promise<NpmVersionDoc | null> {
+  return cached(versionDocCache, packageName, async () => {
+    const res = await fetchWithTimeout(`https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`, {}, 8000);
     if (!res.ok) return null;
     return await res.json() as NpmVersionDoc;
   });
 }
 
 /**
- * Resolves a package spec to the concrete version whose registry doc
- * should be checked for provenance. An exact pin and an unpinned/`latest`
- * spec resolve without a packument fetch; a range or a non-latest
- * dist-tag needs the full packument to resolve against. Returns null
- * when resolution isn't possible - the caller must not fall back to
- * checking latest's provenance in that case.
+ * The registry document whose provenance to check. A pin, range or tag is
+ * resolved inside the packument, so no version text from the config is ever
+ * sent. Returns null when it cannot be resolved - the caller must not fall back
+ * to checking latest's provenance in that case.
  */
-async function resolveVersionForProvenanceCheck(packageName: string, versionSpec: string | null): Promise<string | null> {
-  if (!versionSpec) return 'latest';
-  if (semver.valid(versionSpec)) return versionSpec;
+async function fetchVersionDoc(packageName: string, versionSpec: string | null): Promise<NpmVersionDoc | null> {
+  if (!versionSpec) return fetchLatestDoc(packageName);
 
   const packument = await fetchPackument(packageName);
   if (!packument) return null;
-  const publishedVersions = packument.versions ? Object.keys(packument.versions) : [];
-  const { version } = resolveEffectiveVersion(versionSpec, packument['dist-tags'], publishedVersions);
-  return version;
+  const versions = packument.versions ?? {};
+  const { version } = resolveEffectiveVersion(versionSpec, packument['dist-tags'], Object.keys(versions));
+  return version === null ? null : versions[version] ?? null;
 }
 
 // registry.yarnpkg.com is a CNAME for the npm registry.
@@ -93,9 +86,16 @@ export const configKey = (k: string, exact = false) => Object.keys(CONFIG_FILE_K
 
 type Override = { url: string; scope?: string; file?: boolean; key?: string };
 
-// Registry overrides an npx or npm exec launch would honor, from its flags
-// and its env. `scope` is set for `@scope:registry` overrides, `file` when
-// the registry comes from a config file instead.
+// Launchers that install from an npm registry, and the words that come before
+// their package.
+const NPM_FAMILY = new Set(['npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun', 'deno']);
+const VERBS = new Set(['dlx', 'x', 'run', 'serve', 'exec']);
+// yarn and bun name the same setting their own way.
+const REGISTRY_ENV = /^(?:npm_config_(.+)|yarn_npm_(registry)_server|bun_config_(registry))$/i;
+
+// Registry overrides an npm-family launch would honor, from its flags and its
+// env. `scope` is set for `@scope:registry` overrides, `file` when the registry
+// comes from a config file instead.
 function registryOverrides(server: ResolvedServer, cmd: string): Override[] {
   const out: Override[] = [];
   const add = (key: string, value: string | undefined, exact = false) => {
@@ -119,7 +119,7 @@ function registryOverrides(server: ResolvedServer, cmd: string): Override[] {
     const a = args[i];
     if (a === '--') break;
     if (!a.startsWith('-')) {
-      if (cmd === 'npx' && !valued) break;
+      if (cmd !== 'npm' && !valued && !(cmd !== 'npx' && VERBS.has(a))) break;
       valued = false;
       continue;
     }
@@ -131,8 +131,8 @@ function registryOverrides(server: ResolvedServer, cmd: string): Override[] {
     else if ((isRegistryKey(key) || configKey(key)) && args[i + 1] !== undefined && !args[i + 1].startsWith('-')) { add(key, args[++i]); valued = false; }
   }
   for (const [k, v] of Object.entries(server.env ?? {})) {
-    const m = /^npm_config_(.+)$/i.exec(k);
-    if (m && typeof v === 'string') add(m[1], v, true);
+    const m = REGISTRY_ENV.exec(k);
+    if (m && typeof v === 'string') add(m[1] ?? m[2] ?? m[3], v, true);
   }
   return out;
 }
@@ -144,10 +144,16 @@ function registryHost(url: string): string {
 export async function scanRegistry(server: ResolvedServer, offline: boolean = false): Promise<Finding[]> {
   const findings: Finding[] = [];
 
-  const cmd = launcher(server.command);
-  const custom = cmd === 'npx' || cmd === 'npm'
+  const primary = primaryNpm(server.command, server.args);
+  const launch = primary ? { ...server, ...primary.via } : server;
+  const cmd = launcher(launch.command);
+  // "env npm_config_registry=x pnpm dlx ..." and the same inside a shell string.
+  const assigned = Object.fromEntries((Array.isArray(server.args) ? server.args : [])
+    .flatMap(a => (typeof a === 'string' ? a.split(/\s+/) : []))
+    .flatMap(w => { const at = w.indexOf('='); return at > 0 && REGISTRY_ENV.test(w.slice(0, at)) ? [[w.slice(0, at), w.slice(at + 1)]] : []; }));
+  const custom = NPM_FAMILY.has(cmd)
     // Plain http to the real npm host is still open to tampering in transit.
-    ? registryOverrides(server, cmd).filter(r => r.file || /^http:\/\//i.test(r.url) || !DEFAULT_REGISTRY_HOSTS.has(registryHost(r.url)))
+    ? registryOverrides({ ...launch, env: { ...assigned, ...server.env } }, cmd).filter(r => r.file || /^http:\/\//i.test(r.url) || !DEFAULT_REGISTRY_HOSTS.has(registryHost(r.url)))
     : [];
   for (const r of custom) {
     if (r.file) {
@@ -177,26 +183,22 @@ export async function scanRegistry(server: ResolvedServer, offline: boolean = fa
     });
   }
 
-  // Try to determine package name from command or args
-  let packageSpec = '';
-  if (cmd === 'npx' || cmd === 'npm') {
-    // npx -y @modelcontextprotocol/server-postgres
-    const pkgArg = npxPackageArg(server.args, server.command);
-    if (pkgArg) packageSpec = pkgArg;
-  } else {
-    packageSpec = server.command || '';
-  }
+  // A command that is no package runner may itself be an installed bin.
+  const packageSpec = primary?.spec ?? (isRunner(server.command ?? '') ? '' : server.command ?? '');
+  // The blocklist reads every word of the launch, not only what the parser understood.
+  const malicious = [parsePackageSpec(packageSpec).name, ...mentionedNames(server.command, server.args)]
+    .find(n => KNOWN_MALICIOUS_PACKAGES.has(n));
 
   // Guard: no package name means nothing to scan
-  if (!packageSpec) return findings;
+  if (!packageSpec && !malicious) return findings;
 
   const { name: packageName, versionSpec } = parsePackageSpec(packageSpec);
 
-  if (KNOWN_MALICIOUS_PACKAGES.has(packageName)) {
+  if (malicious) {
     findings.push({
       id: 'known-malicious',
       severity: 'CRITICAL',
-      description: `Package '${packageName}' is on the known malicious blocklist.`,
+      description: `Package '${malicious}' is on the known malicious blocklist.`,
       fixRecommendation: `Remove this server immediately.`,
       fixable: false
     });
@@ -216,14 +218,13 @@ export async function scanRegistry(server: ResolvedServer, offline: boolean = fa
       severity: 'INFO',
       description: `Server '${packageName}' is a widely trusted community package.`,
     });
-  } else if (!packageName.startsWith('@modelcontextprotocol/') && (cmd === 'npx' || cmd === 'npm')) {
+  } else if (primary && !packageName.startsWith('@modelcontextprotocol/')) {
     const isScoped = packageName.startsWith('@');
 
     let predicateType: string | undefined;
-    if (!offline) {
+    if (!offline && onlineName(packageSpec)) {
       try {
-        const resolvedVersion = await resolveVersionForProvenanceCheck(packageName, versionSpec);
-        const doc = resolvedVersion ? await fetchVersionDoc(packageName, resolvedVersion) : null;
+        const doc = await fetchVersionDoc(packageName, versionSpec);
         const rawPredicateType = doc?.dist?.attestations?.provenance?.predicateType;
         predicateType = typeof rawPredicateType === 'string' && rawPredicateType.length > 0 ? rawPredicateType : undefined;
       } catch (_error) {

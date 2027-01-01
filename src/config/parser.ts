@@ -1,3 +1,4 @@
+import { parseReason } from '../utils/mask.js';
 import fs from 'fs';
 import path from 'path';
 import * as toml from 'smol-toml';
@@ -112,7 +113,7 @@ export function parseConfig(configPath: string): McpConfig | null {
     return parseJsonC(content) as McpConfig;
   } catch (error: any) {
     if (error.code !== 'ENOENT') {
-      logger.warn(`Failed to parse config at ${configPath}: ${error.message}`);
+      logger.warn(`Failed to parse config at ${configPath}: ${parseReason(String(error.message))}`);
     }
     return null;
   }
@@ -162,12 +163,10 @@ export function extractServers(toolName: string, configPath: string, config: Mcp
     const { args, env, ...rest } = entry;
     const normalized: McpServerEntry = { ...rest };
 
-    if (args !== undefined && !Array.isArray(args)) {
-      normalized.args = Object.values(args)
+    if (args !== undefined && args !== null) {
+      normalized.args = (typeof args === 'string' ? [args] : Object.values(args))
         .filter((a): a is string | number => typeof a === 'string' || typeof a === 'number')
         .map(String);
-    } else if (Array.isArray(args)) {
-      normalized.args = args;
     }
 
     if (env) {

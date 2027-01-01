@@ -8,6 +8,7 @@ import { printJsonReport } from '../utils/json-reporter.js';
 import { printReport } from '../utils/reporter.js';
 import { generateHtmlReport } from '../utils/html-reporter.js';
 import { recalcSeverityCounts } from '../utils/severity-tally.js';
+import { resultIdentity } from '../utils/mask.js';
 import { assertBaselineKeyUsable, BaselineKeyError } from '../utils/audit-logger.js';
 import { PolicyError } from '../utils/policy-file.js';
 
@@ -85,7 +86,11 @@ export async function runMultiConfigReport(options: { configs?: string, html?: s
         const report = await runScan({ silent: true, config: file });
 
         for (const result of report.results) {
-            const key = `${result.serverName}:${JSON.stringify(result.findings)}`;
+            // Masking can make distinct results byte-identical, so dedupe on
+            // the unmasked identity digest maskReport recorded, not on the
+            // masked fields. Mocked results without a digest fall back to
+            // the masked fields in resultIdentity.
+            const key = resultIdentity(result);
         if (!seenServers.has(key)) {
             seenServers.add(key);
             aggregatedReport.results.push(result);

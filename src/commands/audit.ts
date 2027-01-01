@@ -6,6 +6,7 @@ import { printReport } from '../utils/reporter.js';
 import { createSpinner } from '../utils/spinner.js';
 import { detectTools } from '../config/detector.js';
 import { parseConfig, extractServers } from '../config/parser.js';
+import { maskReport, maskText, secretsIn } from '../utils/mask.js';
 import { readAuditLog } from '../utils/audit-logger.js';
 import Table from 'cli-table3';
 import chalk from 'chalk';
@@ -19,7 +20,7 @@ export async function runAudit(serverName?: string) {
     return;
   }
 
-  const spinner = createSpinner(`Deep auditing server '${serverName}'...`).start();
+  const spinner = createSpinner(`Deep auditing server '${maskText(serverName)}'...`).start();
 
   const tools = await detectTools({ fs, os, process });
   let targetServer = null;
@@ -38,23 +39,25 @@ export async function runAudit(serverName?: string) {
   }
 
   if (!targetServer) {
-    spinner.fail(`Server '${serverName}' not found in any detected configs.`);
+    spinner.fail(`Server '${maskText(serverName)}' not found in any detected configs.`);
     process.exitCode = 1;
     return;
   }
 
   // Run normal scan first for this specific server
   const baseReport = await runScan({ silent: true });
-  const serverResult = baseReport.results.find(r => r.serverName === serverName);
+  // The report shows names masked, so look the server up the same way.
+  const shown = maskText(serverName, secretsIn(targetServer));
+  const serverResult = baseReport.results.find(r => r.serverName === serverName || r.serverName === shown);
 
   if (!serverResult) {
-     spinner.fail(`Failed to analyze server '${serverName}'.`);
+     spinner.fail(`Failed to analyze server '${maskText(serverName)}'.`);
      process.exitCode = 1;
      return;
   }
 
   // Run deep checks
-  spinner.text = `Checking registry health for '${serverName}'...`;
+  spinner.text = `Checking registry health for '${maskText(serverName)}'...`;
   // Use the audited server's own result - baseReport.results[0] was the
   // first scanned server, which could be a different one entirely (and
   // crashed when the scan produced zero results).
@@ -63,13 +66,14 @@ export async function runAudit(serverName?: string) {
   serverResult.findings.push(...deepFindings);
   recalcSeverityCounts(baseReport);
 
-  spinner.succeed(`Audit complete for '${serverName}'`);
+  spinner.succeed(`Audit complete for '${maskText(serverName)}'`);
 
-  printReport({
+  // The deep checks ran after the report was masked.
+  printReport(maskReport({
     ...baseReport,
     results: [serverResult],
     totalScanned: 1
-  });
+  }, [targetServer]));
 
   if (baseReport.criticalCount > 0 || baseReport.highCount > 0) {
     process.exitCode = EXIT_FINDINGS;

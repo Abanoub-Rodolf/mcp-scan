@@ -11,13 +11,13 @@
 
 **Open-source security scanner for Model Context Protocol (MCP) servers.**
 
-MCP servers run with full access to your filesystem, API keys, and network. mcp-scan audits every MCP server configuration on your system, detecting leaked secrets, prompt injection risks, supply-chain vulnerabilities, and data flow issues before they become incidents.
+MCP servers run with full access to your filesystem, API keys, and network. mcp-scan audits every MCP server configuration on your system, detecting common leaked-secret patterns, prompt injection risks, known supply-chain problems, and data flow issues before they become incidents.
 
 ```bash
 npx mcp-scan@latest
 ```
 
-No installation. No sign-up. No telemetry. No data leaves your machine. Supply chain scanning makes registry lookups (npm, OSV.dev, GitHub API) - disable with `--offline`.
+No installation. No sign-up. No telemetry. Your config and secrets stay on your machine. Online scans send package names to npm, OSV.dev and the GitHub API; `--offline` disables that. CI mode keeps no log or state under `~/.mcp-scan` (`ci --output` writes the report you name); other scans keep a local audit log and server baseline under `~/.mcp-scan`.
 
 ---
 
@@ -48,21 +48,24 @@ mcp-scan was built after analyzing hundreds of publicly available MCP server con
 | Data Exfiltration | CRITICAL | Tool reads filesystem/DB/clipboard and sends data to a network endpoint |
 | Credential Relay | HIGH | Environment variables or secrets passed to external APIs or processes |
 | Known Malicious Package | CRITICAL | Config references packages on the known-bad list |
-| Exposed Secret | CRITICAL | Hardcoded API keys, tokens, or passwords in config |
+| Exposed Secret | CRITICAL | Keys in known provider formats, private keys, and passwords in connection strings or Basic auth. Other random or mixed values under a credential name (SECRET, TOKEN, PASSWORD, API_KEY and similar): HIGH, as is a plain word of 8 or more letters under a password name. Shorter values, stand-ins and plain words under other names are not graded. Unnamed high-entropy values: MEDIUM |
 | Prompt Injection | HIGH | Instructions embedded in tool names, descriptions, or tool schema fields |
 | Obfuscated Network | HIGH | Server uses base64, hex, or reversed URLs to hide endpoints |
 | Data-in-URL Exfil | HIGH | Potential exfiltration via long strings in URL query parameters |
-| Typosquatting | HIGH | Package name closely resembles a trusted popular package |
+| Typosquatting | HIGH | npm, PyPI or JSR package name closely resembles a trusted popular package |
+| Unpinned Package | HIGH (range, `@latest`, moving image tag, git ref without a full commit), MEDIUM (no version, dist-tag) | Package or image does not name one fixed release |
 | Supply Chain Risk | MEDIUM | Low-trust package with no history, stars, or maintainers |
 | PII Exposure | HIGH | Server handles sensitive personal data without proper controls |
 | Outdated Package | CRITICAL | Package has known vulnerabilities in the installed version |
-| Overly Broad Permissions | HIGH | Server requests filesystem or shell access it does not need |
+| Overly Broad Permissions | HIGH | Server is given the host root, a privileged container, the home directory itself, or a system or credential path. One folder under `~` such as `~/projects` is MEDIUM; deeper folders such as `~/projects/alpha` are not flagged |
 | Telemetry Tracking | MEDIUM | Server contacts known analytics or tracking domains |
 | Privacy Gaps | MEDIUM | Missing data retention, deletion, or encryption-at-rest policies |
 | Unverified Source | MEDIUM (unscoped), LOW (scoped) | npm package from an unverified publisher, not published with npm provenance |
 | Custom Registry | HIGH (http), MEDIUM (https) | Package installed from a registry other than the npm registry, so its name proves nothing |
 | Data Minimization | LOW | Tool requests significantly more data fields than necessary |
 | Missing Transport | HIGH | MCP server communicates over unencrypted transport |
+
+Pinning and name checks read the launch from the config text, including behind `sh -c`, `cmd /c` and `env`. They judge what is written, not what is already installed. CVE, publisher and trust lookups cover npm packages only. Secrets in a format that is not listed, under a name that does not say it is a credential, are not graded above MEDIUM. A launch mcp-scan cannot read in full is reported HIGH (`unreadable-launch`). Reports show only words of a config that are known to be safe: packages, hosts, flags, folders and common launcher words. Everything else, including URL user info and query values, is `[redacted]`, because finding secrets by their place always missed one.
 
 ---
 

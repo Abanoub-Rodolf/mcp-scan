@@ -1,5 +1,6 @@
 import { runScan } from './scan.js';
 import { printJsonReport } from '../utils/json-reporter.js';
+import { maskReport } from '../utils/mask.js';
 import { SEVERITY_ORDER, Severity, isSeverity } from '../types/severity.js';
 import { EXIT_OK, EXIT_FINDINGS } from '../utils/exit-codes.js';
 import fs from 'fs';
@@ -33,7 +34,7 @@ export async function runCi(options: {
   });
 
   if (options.output) {
-    fs.writeFileSync(options.output, JSON.stringify(report, null, 2));
+    fs.writeFileSync(options.output, JSON.stringify(maskReport(report), null, 2));
   } else {
     printJsonReport(report);
   }

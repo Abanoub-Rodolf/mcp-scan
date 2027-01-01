@@ -1,0 +1,194 @@
+[
+  {
+    "file": "readme-configs/everything-01.json",
+    "id": "everything-01",
+    "server": "everything",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/everything/README.md"
+  },
+  {
+    "file": "readme-configs/everything-02.json",
+    "id": "everything-02",
+    "server": "everything",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/everything/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-01.json",
+    "id": "fetch-01",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-02.json",
+    "id": "fetch-02",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-03.json",
+    "id": "fetch-03",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-04.json",
+    "id": "fetch-04",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-05.json",
+    "id": "fetch-05",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-06.json",
+    "id": "fetch-06",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-07.json",
+    "id": "fetch-07",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/fetch-08.json",
+    "id": "fetch-08",
+    "server": "fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md"
+  },
+  {
+    "file": "readme-configs/filesystem-01.json",
+    "id": "filesystem-01",
+    "server": "filesystem",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md"
+  },
+  {
+    "file": "readme-configs/filesystem-02.json",
+    "id": "filesystem-02",
+    "server": "filesystem",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md"
+  },
+  {
+    "file": "readme-configs/filesystem-03.json",
+    "id": "filesystem-03",
+    "server": "filesystem",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md"
+  },
+  {
+    "file": "readme-configs/filesystem-04.json",
+    "id": "filesystem-04",
+    "server": "filesystem",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md"
+  },
+  {
+    "file": "readme-configs/git-01.json",
+    "id": "git-01",
+    "server": "git",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/git/README.md"
+  },
+  {
+    "file": "readme-configs/git-02.json",
+    "id": "git-02",
+    "server": "git",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/git/README.md"
+  },
+  {
+    "file": "readme-configs/git-03.json",
+    "id": "git-03",
+    "server": "git",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/git/README.md"
+  },
+  {
+    "file": "readme-configs/memory-01.json",
+    "id": "memory-01",
+    "server": "memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/memory/README.md"
+  },
+  {
+    "file": "readme-configs/memory-02.json",
+    "id": "memory-02",
+    "server": "memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/memory/README.md"
+  },
+  {
+    "file": "readme-configs/memory-03.json",
+    "id": "memory-03",
+    "server": "memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/memory/README.md"
+  },
+  {
+    "file": "readme-configs/memory-04.json",
+    "id": "memory-04",
+    "server": "memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/memory/README.md"
+  },
+  {
+    "file": "readme-configs/memory-05.json",
+    "id": "memory-05",
+    "server": "memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/memory/README.md"
+  },
+  {
+    "file": "readme-configs/memory-06.json",
+    "id": "memory-06",
+    "server": "memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/memory/README.md"
+  },
+  {
+    "file": "readme-configs/memory-07.json",
+    "id": "memory-07",
+    "server": "memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/memory/README.md"
+  },
+  {
+    "file": "readme-configs/sequentialthinking-01.json",
+    "id": "sequentialthinking-01",
+    "server": "sequentialthinking",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/sequentialthinking/README.md"
+  },
+  {
+    "file": "readme-configs/sequentialthinking-02.json",
+    "id": "sequentialthinking-02",
+    "server": "sequentialthinking",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/sequentialthinking/README.md"
+  },
+  {
+    "file": "readme-configs/sequentialthinking-03.json",
+    "id": "sequentialthinking-03",
+    "server": "sequentialthinking",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/sequentialthinking/README.md"
+  },
+  {
+    "file": "readme-configs/sequentialthinking-04.json",
+    "id": "sequentialthinking-04",
+    "server": "sequentialthinking",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/sequentialthinking/README.md"
+  },
+  {
+    "file": "readme-configs/time-01.json",
+    "id": "time-01",
+    "server": "time",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md"
+  },
+  {
+    "file": "readme-configs/time-02.json",
+    "id": "time-02",
+    "server": "time",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md"
+  },
+  {
+    "file": "readme-configs/time-03.json",
+    "id": "time-03",
+    "server": "time",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md"
+  },
+  {
+    "file": "readme-configs/time-04.json",
+    "id": "time-04",
+    "server": "time",
+    "source_url": "https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md"
+  }
+]

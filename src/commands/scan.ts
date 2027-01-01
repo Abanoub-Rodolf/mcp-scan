@@ -14,7 +14,7 @@ import { scanPromptInjection } from '../scanners/prompt-injection-scanner.js';
 import { scanToolPoisoning } from '../scanners/tool-poisoning-scanner.js';
 import { scanEnvLeak } from '../scanners/env-leak-scanner.js';
 import { scanSupplyChain, SupplyChainResult } from '../scanners/supply-chain-scanner.js';
-import { scanPackageDeep, npxPackageArg, npxPackageCandidates, parsePackageSpec, launcher, NPX_BOOL_OPTS } from '../scanners/package-scanner.js';
+import { scanPackageDeep, scanPinning, npxPackageArg, npxRunCandidates, parsePackageSpec, launcher, NPX_BOOL_OPTS } from '../scanners/package-scanner.js';
 import { scanLicense } from '../scanners/license-scanner.js';
 import { scanDataFlow } from '../scanners/data-flow-scanner.js';
 import { scanNetworkEgress } from '../scanners/network-egress-scanner.js';
@@ -33,11 +33,20 @@ import { repoHint, reportHint, findReportablePackage } from '../utils/repo-hint.
 import { loadCustomRules, evaluateCustomRules } from '../utils/rule-engine.js';
 import { SEVERITY_ORDER, Severity, isSeverity } from '../types/severity.js';
 import { logger } from '../utils/logger.js';
+import { maskReport, maskText, secretsIn } from '../utils/mask.js';
+import { ResolvedServer } from '../types/config.js';
+import { launchedPackages, primaryNpm } from '../utils/launch-spec.js';
 
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const startTime = Date.now();
 
+  // CI scans are stateless (TQ-S-03 ticket 6): they neither read nor write
+  // the audit log/baseline state under ~/.mcp-scan, so a gate run on a fresh
+  // machine produces the report and leaves the machine untouched.
+  const statelessCi = !!options.ci;
+
   // Before any work: a key path that is not a file cannot be fixed mid-scan.
+  // This check only reads, so CI keeps it (fail closed) while writing nothing.
   assertBaselineKeyUsable();
   
   // Both policies load before anything is scanned or written: a broken one
@@ -90,6 +99,8 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   };
 
   const seenServers = new Set<string>();
+  // Every entry read, so the finished report can be masked in one place.
+  const allServers: ResolvedServer[] = [];
   
   const minSeverityLevel = (options.severity || policy?.maxSeverity || 'low').toUpperCase() as Severity;
   if (!isSeverity(minSeverityLevel)) {
@@ -105,6 +116,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
 
     const servers = extractServers(tool.name, tool.configPath, config);
     const activeServers = servers.filter(s => !s.disabled);
+    allServers.push(...activeServers);
     
     for (const server of activeServers) {
       const serverStartTime = Date.now();
@@ -130,7 +142,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
       }
       seenServers.add(serverKey);
 
-      if (spinner) spinner.text = `Scanning ${server.name} in ${tool.name}...`;
+      if (spinner) spinner.text = `Scanning ${maskText(server.name, secretsIn(server))} in ${tool.name}...`;
 
       // A throwing scanner must not abort the whole scan. Each scanner runs
       // isolated; a failure surfaces as a LOW finding instead of killing the
@@ -141,7 +153,8 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
         } catch (err) {
           return [{
             id: 'scanner-error',
-            severity: 'LOW',
+            // What a failed scanner would have found is unknown, so no gate may pass on it.
+            severity: 'HIGH',
             description: `Scanner ${name} failed on server '${server.name}': ${err instanceof Error ? err.message : String(err)}`,
             fixRecommendation: 'Internal error in mcp-scan. Please report it with the offending config.'
           }];
@@ -155,6 +168,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
         ['tool-poisoning', () => scanToolPoisoning(server)],
         ['permissions', () => scanPermissions(server)],
         ['registry', () => scanRegistry(server, options.offline)],
+        ['pinning', () => scanPinning(server)],
         ['typosquat', () => scanTyposquat(server)],
         ['transport', () => scanTransport(server, policy?.allowedDomains)],
         ['config', () => scanConfig(server)],
@@ -177,7 +191,13 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
       if (cmd === 'npx' || cmd === 'npm') {
         const pkgArg = npxPackageArg(server.args, server.command);
         if (pkgArg) packageName = pkgArg;
-        candidates = npxPackageCandidates(server.args, server.command);
+        candidates = npxRunCandidates(server.args, server.command);
+      } else {
+        allFindings.push(...await runScanner('launch', () => {
+          packageName = primaryNpm(server.command, server.args)?.spec ?? '';
+          candidates = launchedPackages(server.command, server.args).filter(p => p.ecosystem === 'npm').map(p => p.spec);
+          return [];
+        }));
       }
       // Keep the flags that pick where npm installs from, so an alternate
       // candidate is graded against the same registry as the real launch.
@@ -326,8 +346,9 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     }
   }
 
-  // 17. Server Fingerprinting (Mutation Check)
-  const mutations = checkFingerprints(report.results);
+  // 17. Server Fingerprinting (Mutation Check). Skipped in CI mode: the
+  // baseline store is state, and a stateless gate run must not touch it.
+  const mutations = statelessCi ? {} : checkFingerprints(report.results);
   for (const result of report.results) {
     const serverKey = fingerprintKey(result);
     if (mutations[serverKey]) {
@@ -347,6 +368,13 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   recalcSeverityCounts(report);
 
   report.totalDurationMs = Date.now() - startTime;
+
+  // The baseline hashes the config as written, so it records before masking,
+  // with the masked names for its log.
+  const shown = maskReport(report, allServers);
+  if (!statelessCi) logScan(report, shown.results.map(r => r.serverName));
+  // Everything shown, written or returned from here on is masked.
+  Object.assign(report, shown);
   
   if (spinner) {
     spinner.succeed(`Scan complete in ${report.totalDurationMs}ms`);
@@ -368,8 +396,6 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
       }
     }
   }
-
-  logScan(report);
 
   if (options.sarif) {
     writeSarifReport(report, options.sarif);

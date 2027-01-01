@@ -1,105 +1,41 @@
 import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { OFFICIAL_SERVERS, TRUSTED_COMMUNITY_SERVERS } from '../data/official-servers.js';
-import { levenshteinDistance } from '../utils/levenshtein.js';
-import { npxPackageArg, launcher } from './package-scanner.js';
+import { POPULAR_NPM_PACKAGES, POPULAR_PYPI_PACKAGES } from '../data/popular-packages.js';
+import { launchedPackages, isRunner, Ecosystem } from '../utils/launch-spec.js';
+import { findLookalike } from '../utils/lookalike.js';
+import { launcher } from '../utils/npm-args.js';
 
-const HOMOGLYPHS: Record<string, string[]> = {
-  'a': ['\u0430', '\u03b1', '\u00e0', '\u00e1', '\u00e2'], // cyrillic a, greek alpha, accented
-  'c': ['\u00e7', '\u0441'], // cedilla, cyrillic c
-  'e': ['\u0435', '\u03b5', '\u00e8', '\u00e9', '\u00ea'], // cyrillic e, greek epsilon, accented
-  'i': ['1', 'l', '!', '\u00ec', '\u00ed', '\u00ee', '\u0456'], // cyrillic i
-  'n': ['\u00f1', '\u0144'], // ñ, ń
-  'o': ['0', '\u03bf', '\u043e', '\u00f8', '\u00f3', '\u00f4'], // zero, greek omicron, cyrillic o
-  'p': ['\u0440'], // cyrillic r (looks like p)
-  's': ['5', '$', '\u0455'], // cyrillic s
-  't': ['7', '\u0074'],
-  'u': ['\u00fc', '\u00fa', '\u00fb', '\u03c5'], // accented u, greek upsilon
-  'v': ['\u03bd'], // greek nu
-};
+const CURATED = [...OFFICIAL_SERVERS, ...TRUSTED_COMMUNITY_SERVERS];
+// PyPI treats "-", "_" and "." as the same character.
+const pypiName = (n: string) => n.toLowerCase().replace(/[-_.]+/g, '-');
 
-function normalizeHomoglyphs(str: string): string {
-  let normalized = str.toLowerCase();
-  for (const [char, glyphs] of Object.entries(HOMOGLYPHS)) {
-    for (const glyph of glyphs) {
-      normalized = normalized.split(glyph).join(char);
-    }
-  }
-  return normalized;
-}
+const NPM_TRUSTED = new Set([...CURATED, ...POPULAR_NPM_PACKAGES]);
+const PYPI_TRUSTED = new Set([...CURATED, ...POPULAR_PYPI_PACKAGES].map(pypiName));
+const ALL_TRUSTED = new Set([...NPM_TRUSTED, ...PYPI_TRUSTED]);
 
 export function scanTyposquat(server: ResolvedServer): Finding[] {
-  const findings: Finding[] = [];
-  
-  let packageName = '';
-  const cmd = launcher(server.command);
-  if (cmd === 'npx' || cmd === 'npm') {
-    const pkgArg = npxPackageArg(server.args, server.command);
-    if (pkgArg) packageName = pkgArg;
-  } else {
-    packageName = server.command || '';
-  }
+  const launched = launchedPackages(server.command, server.args)
+    .filter(p => p.ecosystem !== 'oci' && p.ecosystem !== 'git')
+    .map(p => ({ name: p.name, ecosystem: p.ecosystem as Ecosystem | 'bin' }));
+  // A command that is no package runner may itself be a misspelled installed bin.
+  if (launched.length === 0 && server.command && !isRunner(server.command)) launched.push({ name: launcher(server.command), ecosystem: 'bin' });
+  const names = new Map(launched.map(p => [p.name, p.ecosystem]));
+  return [...names].flatMap(([name, ecosystem]) => gradeName(name, ecosystem));
+}
 
-  if (!packageName) return findings;
-
-  // Remove version tags like @latest
-  if (packageName.startsWith('@')) {
-    const parts = packageName.split('@');
-    if (parts.length > 2) {
-      packageName = `@${parts[1]}`;
-    }
-  } else {
-    packageName = packageName.replace(/@[^/]+$/, '');
-  }
-
-  const ALL_TRUSTED = new Set([...OFFICIAL_SERVERS, ...TRUSTED_COMMUNITY_SERVERS]);
-
-  // Skip if it's actually a trusted server
-  if (ALL_TRUSTED.has(packageName)) return findings;
-
-  let bestMatch: { name: string, dist: number, reason: string } | null = null;
-
-  const normalizedPkg = normalizeHomoglyphs(packageName);
-  const pkgBase = packageName.includes('/') ? packageName.split('/')[1] : packageName;
-  const normalizedPkgBase = normalizeHomoglyphs(pkgBase);
-
-  for (const trusted of ALL_TRUSTED) {
-    const trustedBase = trusted.includes('/') ? trusted.split('/')[1] : trusted;
-    const normalizedTrusted = normalizeHomoglyphs(trusted);
-    const normalizedTrustedBase = normalizeHomoglyphs(trustedBase);
-
-    // 1. Homoglyph check
-    if (normalizedPkg === normalizedTrusted || normalizedPkgBase === normalizedTrustedBase) {
-        if (!bestMatch || 0 < bestMatch.dist) {
-            bestMatch = { name: trusted, dist: 0, reason: 'homoglyph substitution' };
-        }
-    }
-
-    // 2. Levenshtein check
-    const dist = levenshteinDistance(pkgBase, trustedBase);
-    if (dist > 0 && dist <= 2) {
-      if (!bestMatch || dist < bestMatch.dist) {
-        bestMatch = { name: trusted, dist, reason: 'character substitution/omission' };
-      }
-    }
-
-    // 3. Hyphen check
-    if (pkgBase.replace(/-/g, '') === trustedBase.replace(/-/g, '')) {
-        if (!bestMatch || 0 < bestMatch.dist) {
-            bestMatch = { name: trusted, dist: 0, reason: 'missing or extra hyphen' };
-        }
-    }
-  }
-
-  if (bestMatch) {
-    findings.push({
-      id: 'typosquat-detection',
-      severity: 'HIGH',
-      description: `Package '${packageName}' looks suspiciously like trusted server '${bestMatch.name}' (${bestMatch.reason}).`,
-      fixRecommendation: `Verify you meant to install this package and not '${bestMatch.name}'.`,
-      fixable: false
-    });
-  }
-
-  return findings;
+function gradeName(packageName: string, ecosystem: Ecosystem | 'bin'): Finding[] {
+  const trusted = ecosystem === 'pypi' ? PYPI_TRUSTED : ecosystem === 'bin' ? ALL_TRUSTED : NPM_TRUSTED;
+  const name = ecosystem === 'pypi' ? pypiName(packageName) : packageName;
+  // npm and PyPI refuse longer names, and comparing one would take minutes.
+  if (trusted.has(name) || name.length > 214) return [];
+  const match = findLookalike(name, trusted);
+  if (!match) return [];
+  return [{
+    id: 'typosquat-detection',
+    severity: 'HIGH',
+    description: `Package '${packageName}' looks suspiciously like trusted server '${match.target}' (${match.reason}).`,
+    fixRecommendation: `Verify you meant to install this package and not '${match.target}'.`,
+    fixable: false,
+  }];
 }

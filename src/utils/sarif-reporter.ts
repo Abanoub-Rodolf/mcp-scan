@@ -1,6 +1,7 @@
 import { ScanReport } from '../types/scan-result.js';
 import fs from 'fs';
 import path from 'path';
+import { maskReport } from './mask.js';
 
 interface SarifRule {
   id: string;
@@ -47,6 +48,11 @@ const SARIF_RULES: Record<string, { short: string, full: string, helpUri?: strin
      short: 'Cross-server data flow',
      full: 'One server references another server, enabling cross-server data movement.',
      helpUri: 'https://thynkq.com/docs/mcp-scan/rules/cross-server-flow'
+  },
+  'unreadable-launch': {
+     short: 'Launch could not be read',
+     full: 'Part of the launch line is wrapped too deeply, has an unclosed quote or is held in a variable, so what runs was not checked.',
+     helpUri: 'https://gitlab.com/abanoub.rodolf/mcp-scan#readme'
   },
   'custom-registry': {
      short: 'Non-default npm registry',
@@ -371,6 +377,8 @@ const SARIF_RULES: Record<string, { short: string, full: string, helpUri?: strin
 }
 
 export function generateSarif(report: ScanReport) {
+  // The last step before output masks again.
+  report = maskReport(report);
   const sarif = {
     $schema: 'https://schemastore.azurewebsites.net/schemas/json/sarif-2.1.0-rtm.5.json',
     version: '2.1.0',

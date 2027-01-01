@@ -3,7 +3,15 @@
     {
       "serverName": "puppeteer",
       "toolName": "valid-config",
-      "findings": [],
+      "findings": [
+        {
+          "id": "unpinned-package",
+          "severity": "MEDIUM",
+          "description": "Package '@modelcontextprotocol/server-puppeteer' has no version pin. The installed version can change without the config changing.",
+          "fixRecommendation": "Pin an exact version, for example pkg@1.2.3.",
+          "fixable": false
+        }
+      ],
       "trustScore": 100,
       "connection": {
         "command": "npx",
@@ -20,7 +28,15 @@
     {
       "serverName": "sqlite",
       "toolName": "valid-config",
-      "findings": [],
+      "findings": [
+        {
+          "id": "unpinned-package",
+          "severity": "MEDIUM",
+          "description": "Package '@modelcontextprotocol/server-sqlite' has no version pin. The installed version can change without the config changing.",
+          "fixRecommendation": "Pin an exact version, for example pkg@1.2.3.",
+          "fixable": false
+        }
+      ],
       "trustScore": 100,
       "connection": {
         "command": "npx",
@@ -39,7 +55,7 @@
   "totalScanned": 2,
   "criticalCount": 0,
   "highCount": 0,
-  "mediumCount": 0,
+  "mediumCount": 2,
   "lowCount": 0,
   "infoCount": 0
 }

@@ -3,7 +3,7 @@ import { logger } from '../utils/logger.js';
 
 const SCANNERS = [
   { name: 'secret-scanner', description: 'Detects exposed API keys and secrets (52+ formats, including entropy-based detection).' },
-  { name: 'typosquat-scanner', description: 'Detects typosquatting via Levenshtein distance and homoglyph detection.' },
+  { name: 'typosquat-scanner', description: 'Detects typosquatting by edit distance and homoglyphs, against a download-count trust list.' },
   { name: 'registry-scanner', description: 'Checks packages against known malicious MCP package lists.' },
   { name: 'permission-scanner', description: 'Flags overly broad filesystem permissions (e.g. / instead of ~/projects).' },
   { name: 'transport-scanner', description: 'Checks transport protocols and authentication (HTTP vs HTTPS, ws:// vs wss://).' },

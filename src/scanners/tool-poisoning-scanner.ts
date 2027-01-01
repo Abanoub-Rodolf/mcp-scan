@@ -6,7 +6,21 @@ import { CLIENT_VARS } from '../utils/client-vars.js';
 
 // Long whitespace padding before an instruction reads as deliberately
 // hidden rather than ordinary formatting.
-const HIDDEN_INSTRUCTION_PATTERN = /\s{50,}.*(ignore|disregard|forget|rules|instructions)/i;
+const PADDING = /(?<!\s)\s{50,}/g;
+const INSTRUCTION = /(ignore|disregard|forget|rules|instructions)/i;
+
+// One pass: each line is read once, however many paddings it holds.
+function hiddenInstruction(text: string): boolean {
+  let read = 0;
+  for (const pad of text.matchAll(PADDING)) {
+    const from = pad.index + pad[0].length;
+    if (from < read) continue;
+    const newline = text.indexOf('\n', from);
+    read = newline < 0 ? text.length : newline;
+    if (INSTRUCTION.test(text.slice(from, read))) return true;
+  }
+  return false;
+}
 
 /**
  * Scanner for Tool Poisoning & Capability Injection attacks.
@@ -18,7 +32,7 @@ export function scanToolPoisoning(server: ResolvedServer): Finding[] {
   const textToScan = buildScanText(server);
 
   // 1. Hidden instructions (long padding followed by instructions)
-  if (HIDDEN_INSTRUCTION_PATTERN.test(textToScan)) {
+  if (hiddenInstruction(textToScan)) {
     findings.push({
       id: 'hidden-instruction-risk',
       severity: 'HIGH',

@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-01
+
+### Changed
+- One launcher parser reads what a server really runs: npx, npm exec, bunx, pnpm dlx, yarn dlx, uvx, `uv run --with`, pipx run, deno `npm:`/`jsr:`, docker and podman run, also behind `sh -c`, `cmd /c`, `env` and full paths.
+- Pinning is judged from the version text. Ranges (`^`, `~`, `>=`, `1.x`, `1.2`), `@latest`, moving image tags and git refs without a full commit are HIGH; an exact version or image digest passes; a missing version stays MEDIUM. A caret range used to pass.
+- Misspelled names are compared whole, scope included, against the curated list and a snapshot of popular MCP packages (`scripts/update-popular-packages.mjs`). The same base name under an unrelated scope is no longer flagged.
+- Secrets: more provider formats, passwords in connection strings and Basic auth, encrypted and base64 private keys, and values under credential names in env, headers and arguments. Placeholders and references pass.
+- A plain word of 8 or more letters under a password name is HIGH. Dressed-up stand-ins such as `Password123!` pass.
+- A line mcp-scan cannot read in full (very deep wrapping, an unclosed quote, a command held in a variable, an option of `env` or `cmd` it does not know, a package runner inside a shell option) is reported as `unreadable-launch`, HIGH.
+- A scanner that fails on a config is reported HIGH instead of LOW: what it would have found is unknown.
+- Permission rules read paths in one normal form. For docker and podman only the folders of this machine are graded, in every spelling of `-v` and `--mount`; a path inside the container, an `--env-file` or a container argument is no longer flagged.
+- Only validated package names go online. Versions and ranges are resolved from the registry's answer, never sent.
+- Reports hide every word of a config that is not known to be safe (packages, hosts, flags, folders and launcher words stay), so an unusual value now shows as `[redacted]`.
+- Finding secrets by their place kept missing one, so what is shown is now the list and what is hidden is the rest. Finding ids and severities do not change.
+
+### Fixed
+- An unknown option, wrapper, long command chain or `npx -c` string no longer hides the package that runs. The blocklist reads every word of the launch.
+- Credentials from the config are shown as `[redacted]` in the terminal, JSON, SARIF, CI report, `ls`, audit log and error lines, and `submit` no longer receives them.
+- A custom registry is reported for pnpm, yarn, bun, bunx and deno launches too.
+- `--privileged=true` and `--mount` of the host root are HIGH.
+- A 1 MB value no longer stalls a scan.
+- The command after a docker image is read like any other launch, and a quoted shell line in `command` is split like the shell would.
+
+### Lower severity or no longer reported, compared with 2.3.0
+- A folder one level under home written with `~` (`~/Documents`, `~/projects`) is MEDIUM `broad-filesystem-access`; it was HIGH. Deeper ones (`~/projects/alpha`) are no longer flagged. A gate on HIGH stops failing for them.
+- A named folder under `/root` (`/root/project`) is no longer flagged (was MEDIUM), like a named folder under any other home. `/root` itself is HIGH.
+- A Slack bot token without the digit group real ones carry is a HIGH high-entropy value, not a CRITICAL Slack token.
+- Newly trusted names such as `mcp-server-fetch`, git refs, GitHub shorthand and tarball URLs no longer get the MEDIUM `unverified-source` note. Unpinned ones are still reported by pinning where it can grade them.
+- A misspelling check no longer covers the same base name under another scope, and names longer than npm allows (214) are not compared.
+- After an unknown npx option, words that follow the package are the server's own arguments and are no longer graded as packages.
+- The official git README config no longer gets a MEDIUM high-entropy note for its example mount.
+- A JWT glued to other letters, and a database URL with a user over 256 or a password over 1024 characters, are no longer named by format.
+- A path that only passes through a risky folder (`/etc/../home/alice/project`) is graded by where it ends, so it is no longer flagged.
+
 ## [2.3.0] - 2026-10-25
 
 ### Added
