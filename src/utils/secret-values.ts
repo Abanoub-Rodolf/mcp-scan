@@ -124,30 +124,23 @@ export function querySecret(value: string): string | null {
 }
 
 /**
- * Shells that assign without NAME=v, brought into that form: PowerShell's
- * "$env:NAME = v", fish's "set -gx NAME v", csh's "setenv NAME v", "setx NAME v".
+ * One simple command of a shell that assigns without NAME=v, brought into that
+ * form: PowerShell's "$env:NAME = v", fish's "set -gx NAME v", csh's "setenv
+ * NAME v", "setx NAME v". The value keeps its spaces.
  */
-export function plainAssignments(words: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < words.length; i++) {
-    const env = /^\$env:([A-Za-z_]\w*)(=[\s\S]*)?$/i.exec(words[i]);
-    if (env?.[2] && env[2] !== '=') { out.push(env[1] + env[2]); continue; }
-    if (env) {
-      const value = env[2] ? i + 1 : words[i + 1] === '=' ? i + 2 : words[i + 1]?.startsWith('=') ? i + 1 : -1;
-      if (value > 0 && words[value] !== undefined) { out.push(`${env[1]}=${words[value].replace(/^=/, '')}`); i = value; continue; }
-    }
-    if (/^(set|setenv|setx)$/i.test(words[i])) {
-      let name = i + 1;
-      while (words[name]?.startsWith('-')) name++;
-      if (/^[A-Za-z_]\w*$/.test(words[name] ?? '') && words[name + 1] !== undefined) {
-        out.push(`${words[name]}=${words[name + 1]}`);
-        i = name + 1;
-        continue;
-      }
-    }
-    out.push(words[i]);
+export function plainAssignment(words: string[]): string[] {
+  const env = /^\$env:([A-Za-z_]\w*)(?:=([\s\S]*))?$/i.exec(words[0] ?? '');
+  if (env) {
+    const rest = words.slice(1);
+    if (env[2] === undefined && !rest[0]?.startsWith('=')) return words;
+    return [`${env[1]}=${[env[2] ?? '', ...rest].join(' ').trim().replace(/^=\s*/, '')}`];
   }
-  return out;
+  if (!/^(set|setenv|setx)$/i.test(words[0] ?? '')) return words;
+  let name = 1;
+  while (words[name]?.startsWith('-')) name++;
+  // fish erases, lists and asks with the same word: no value follows there.
+  if (words.slice(1, name).some(flag => /^-[a-zA-Z]*[eqnSh]|^--(erase|query|names|show|help)$/.test(flag))) return words;
+  return /^[A-Za-z_]\w*$/.test(words[name] ?? '') && words[name + 1] !== undefined ? [`${words[name]}=${words.slice(name + 1).join(' ')}`] : words;
 }
 
 /** The value an argument assigns to a name: --flag=v, NAME=v or "Header: v". */

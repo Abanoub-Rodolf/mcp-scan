@@ -2,11 +2,10 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
 import { CLIENT_VARS, stripClientVars } from '../utils/client-vars.js';
-import { launcher } from '../utils/npm-args.js';
-import { splitCommandLine, takesLine } from '../utils/launch-wrappers.js';
+import { launchWords } from '../utils/launch-wrappers.js';
 import {
   isPlaceholderValue, isPlaceholderPassword, isReference, isSecretName, looksSecret, namedValue,
-  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret, isPlainPassword, plainAssignments,
+  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret, isPlainPassword,
 } from '../utils/secret-values.js';
 
 // Entropy-detection calibration: values at least this long are checked,
@@ -251,17 +250,15 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
   // split first, so an assignment inside "sh -c" is seen too.
   const argsArray = server.args ? (Array.isArray(server.args) ? server.args : Object.values(server.args)) : [];
   const texts = argsArray.filter((a: unknown): a is string => typeof a === 'string');
-  const shell = [server.command ?? '', ...texts].some(takesLine);
-  const quoting = launcher(server.command) === 'cmd' ? 'cmd' : 'posix';
-  // A whole command line may also stand in "command" itself.
-  const line = typeof server.command === 'string' && /\s/.test(server.command) ? splitCommandLine(server.command, 'field').flat() : [];
-  const words = [...line, ...texts.flatMap(a => (shell && /\s/.test(a) ? plainAssignments(splitCommandLine(a, quoting).flat()) : [a]))];
+  const words = launchWords(server.command, texts);
   for (let i = 0; i < words.length; i++) {
     const before = findings.length;
     scanValue(words[i], 'argument');
     if (findings.some((f, n) => n >= before && f.severity !== 'MEDIUM')) continue;
-    const named = namedValue(words[i])
-      ?? (/^--?[A-Za-z]/.test(words[i - 1] ?? '') && !words[i].startsWith('-') ? { key: words[i - 1], value: words[i] } : null);
+    const own = namedValue(words[i]);
+    // A value may hold "=" itself: then the flag before it names it.
+    const named = own && isSecretName(own.key) ? own
+      : /^--?[A-Za-z]/.test(words[i - 1] ?? '') && !words[i].startsWith('-') ? { key: words[i - 1], value: words[i] } : null;
     if (!named || !isSecretName(named.key)) continue;
     const found = findings.length;
     scanValue(named.value, 'argument', named.key.replace(/^-+/, ''));

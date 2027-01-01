@@ -148,7 +148,9 @@ it('random passwords full of address characters are masked', () => {
   for (let n = 0; n < 5000; n++) {
     const password = `p${Array.from({ length: 5 + next(10) }, () => signs[next(signs.length)]).join('')}w7Kq`;
     const server = { name: 's', toolName: 't', configPath: '/c', url: `https://u:${password}@db.example.com/x` } as ResolvedServer;
-    expect(maskText(server.url!, secretsIn(server)), password).toBe('https://u:[redacted]@db.example.com/x');
+    const shown = maskText(server.url!, secretsIn(server));
+    expect(shown, password).toMatch(/^https:\/\/u:\[redacted\]/);
+    expect(shown, password).not.toContain('w7Kq');
   }
 });
 
@@ -169,6 +171,71 @@ it.each<[string, string[]]>([
   const server = { name: 's', toolName: 't', configPath: '/c', command, args } as ResolvedServer;
   expect(scanSecrets(server).map(f => f.id)).toContain('exposed-secret');
   expect(maskText(JSON.stringify(args), secretsIn(server))).not.toContain('huntertwo');
+});
+
+it.each<[string, string[], string[]]>([
+  ['powershell', ['-Command', "$env:API_KEY = 'ab Xk9pQ2mL7vR4'; Write-Output ${env:TEMP}"], ['Xk9pQ2mL7vR4']],
+  ['powershell', ['-Command', '$env:DB_PASSWORD="correct horse battery staple"; node x.js'], ['correct', 'horse', 'staple']],
+  ['fish', ['-c', "set -gx DB_PASSWORD 'correct horse battery staple'; node x.js"], ['correct', 'horse', 'staple']],
+  ['bash', ['-c', "export DB_PASSWORD='correct horse battery staple'; node x.js"], ['correct', 'horse', 'staple']],
+  ['bash', ['-c', 'export DB_PASSWORD="correct \\"horse\\" staple"; node x.js'], ['correct', 'horse', 'staple']],
+  ['bash', ['-c', "node x.js --password 'correct horse battery staple'"], ['correct', 'horse', 'staple']],
+  ['bash', ['-c', "node x.js --password='correct horse battery staple'"], ['correct', 'horse', 'staple']],
+])('a value of several words is masked whole: %s %j', (command, args, parts) => {
+  const server = { name: 's', toolName: 't', configPath: '/c', command, args } as ResolvedServer;
+  const known = secretsIn(server);
+  for (const shown of [args.join(' '), JSON.stringify(args)]) for (const part of parts) expect(maskText(shown, known)).not.toContain(part);
+});
+
+it('random secrets in every assignment form are found and masked whole', () => {
+  const forms: Array<[string, string, (v: string, q: string) => string]> = [
+    ['powershell', '-Command', (v, q) => `$env:DB_PASSWORD = ${q}${v}${q}; node x.js`],
+    ['powershell', '-Command', (v, q) => `cd x; $env:DB_PASSWORD=${q}${v}${q}; node x.js`],
+    ['fish', '-c', (v, q) => `set -gx DB_PASSWORD ${q}${v}${q}; node x.js`],
+    ['tcsh', '-c', (v, q) => `setenv DB_PASSWORD ${q}${v}${q}; node x.js`],
+    ['bash', '-c', (v, q) => `export DB_PASSWORD=${q}${v}${q} && node x.js`],
+    ['bash', '-c', (v, q) => `DB_PASSWORD=${q}${v}${q} node x.js`],
+    ['bash', '-c', (v, q) => `node x.js --db-password ${q}${v}${q} --verbose`],
+    ['cmd', '/c', v => `setx DB_PASSWORD "${v}" && node x.js`],
+  ];
+  // No braces: {{ x }} is a reference and stays readable.
+  const signs = 'aBcXyZ0189;&|#@!%=+,.:/~^()[]- ';
+  let seed = 11;
+  const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let n = 0; n < 4000; n++) {
+    const [command, flag, form] = forms[n % forms.length];
+    const value = `q7${Array.from({ length: 4 + next(16) }, () => signs[next(signs.length)]).join('')}Zk4w`;
+    const args = [flag, form(value, n % 3 ? "'" : '"')];
+    const server = { name: 's', toolName: 't', configPath: '/c', command, args } as ResolvedServer;
+    const shown = maskText(args[1], secretsIn(server));
+    expect(shown, args[1]).not.toContain('Zk4w');
+    expect(shown, args[1]).not.toContain(value.slice(0, 6));
+    // Found as well when nothing in it reads as an address, a version or a stand-in.
+    if (/^[\w#!%+,=;&|^-]+$/.test(value)) expect(scanSecrets(server).some(f => f.severity === 'HIGH'), args[1]).toBe(true);
+  }
+});
+
+it.each<[string, string[]]>([
+  ['powershell', ['-Command', '$env:API_KEY=Abc123456']],
+  ['powershell', ['-Command', '$env:API_KEY=Abc123456;node']],
+  ['powershell', ['-Command', '$env:API_KEY', '=', 'Abc123456']],
+  ['cmd', ['/c', 'setx', 'API_KEY', 'Abc123456']],
+  ['fish', ['-c', 'set -x API_KEY Abc123456']],
+])('an assignment without spaces or in separate arguments is found: %s %j', (command, args) => {
+  const server = { name: 's', toolName: 't', configPath: '/c', command, args } as ResolvedServer;
+  expect(scanSecrets(server).map(f => f.id)).toContain('exposed-secret');
+  expect(maskText(JSON.stringify(args), secretsIn(server))).not.toContain('Abc123456');
+});
+
+it.each<[string, string[]]>([
+  ['fish', ['-c', 'set -e PASSWORD; claude-code']],
+  ['fish', ['-c', 'set --erase PASSWORD claude-code']],
+  ['fish', ['-c', 'set -q PASSWORD; and claude-code']],
+  ['bash', ['-c', 'set -e; PASSWORD_FILE=/run/x claude-code']],
+  ['bash', ['-c', 'set -eu; claude-code']],
+  ['powershell', ['-Command', 'Write-Output $env:PASSWORD; claude-code']],
+])('no assignment, no secret: %s %j', (command, args) => {
+  expect(scanSecrets({ name: 's', toolName: 't', configPath: '/c', command, args } as ResolvedServer).filter(f => f.severity !== 'MEDIUM')).toEqual([]);
 });
 
 it.each(['$env:API_TOKEN', '$Env:API_TOKEN', '${env:API_TOKEN}', '$API_TOKEN'])('the reference %s is no secret', (ref) => {

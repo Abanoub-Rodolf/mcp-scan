@@ -3,6 +3,7 @@
 // that really runs, and record what could not be read.
 import { launcher } from './npm-args.js';
 import { dockerCommand } from './launch-runners.js';
+import { plainAssignment } from './secret-values.js';
 
 export interface Command { command: string; args: string[] }
 export type Shell = 'posix' | 'cmd' | 'pwsh' | 'field';
@@ -30,6 +31,34 @@ const TOO_DEEP = 'it nests or chains more commands than mcp-scan follows';
 
 /** Programs whose arguments hold a whole command line. */
 export const takesLine = (command: string) => SHELLS.has(launcher(command)) || /^(cmd|env|powershell|pwsh|su|sudo|ssh|eval)$/.test(launcher(command));
+
+/**
+ * The words of a launch as its shell sees them: lines split, assignments as
+ * NAME=v. Secrets are found and masked from this one reading.
+ */
+export function launchWords(command: string | undefined, args: string[]): string[] {
+  // A whole command line may also stand in "command" itself.
+  const line = command && /\s/.test(command) ? splitCommandLine(command, 'field').flatMap(plainAssignment) : [];
+  if (![command ?? '', ...args].some(takesLine)) return [...line, ...args];
+  const quoting = launcher(command) === 'cmd' ? 'cmd' : 'posix';
+  const out = [...line];
+  // One by one: a call cannot take the half million words a hostile line holds.
+  const add = (found: string[]) => { for (const word of found) out.push(word); };
+  let loose: string[] = [];
+  // Arguments of one word each form a command together: cmd /c setx NAME v.
+  const close = () => {
+    const at = loose.findIndex(w => /^(set|setenv|setx|\$env:\w+(=.*)?)$/is.test(w));
+    add(at < 0 ? loose : [...loose.slice(0, at), ...plainAssignment(loose.slice(at))]);
+    loose = [];
+  };
+  for (const arg of args) {
+    if (!/\s/.test(arg) && !/^\$env:.*[;&|]/i.test(arg)) { loose.push(arg); continue; }
+    close();
+    add(splitCommandLine(arg, quoting).flatMap(plainAssignment));
+  }
+  close();
+  return out;
+}
 export const isRunner = (command: string) => RUNNERS.has(launcher(command));
 
 /**

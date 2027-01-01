@@ -5,7 +5,8 @@
 import type { ResolvedServer } from '../types/config.js';
 import type { ScanReport } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
-import { PEM_HEADER, entropyBits, isReference, isSecretName, keyValuePassword, looksSecret, plainAssignments } from './secret-values.js';
+import { launchWords } from './launch-wrappers.js';
+import { PEM_HEADER, entropyBits, isReference, isSecretName, keyValuePassword, looksSecret, namedValue } from './secret-values.js';
 
 const MASK = '[redacted]';
 const SHORTEST = 4;
@@ -65,6 +66,10 @@ const HEADER_TEXT = /^(?:--?[A-Za-z][\w-]{0,60}=|-[A-Za-z])?([A-Za-z][\w-]{0,100
 // The same inside a shell line: everything up to the closing quote, or to the
 // end when none closes, so that no stretch of text is read twice.
 const HEADER_QUOTED = /(["'])(?:--?[A-Za-z][\w-]{0,60}=|-[A-Za-z])?([A-Za-z][\w-]{0,100}):(?!\/\/)\s{0,20}(?:[A-Za-z][\w-]{0,20}\s{1,20})?((?:(?!\1)[^\\]|\\[\s\S])+)(?:\1|\\?$)/g;
+
+// NAME = "v w", as written. It starts at a word's first letter only, so that
+// one long word is read once.
+const ASSIGNED_QUOTED = /(?<![\w.-])([A-Za-z_][\w.-]{0,100})\s{0,20}=\s{0,20}(["'])((?:(?!\2)[^\\]|\\[\s\S])+)(?:\2|\\?$)/g;
 
 // Values filed under a secret's name: --flag v, NAME=v, "Header: v", ?key=v.
 function namedValues(words: string[], prose = false): string[] {
@@ -134,9 +139,16 @@ export function secretsIn(server: ResolvedServer): string[] {
   const every = [...new Set(all.map(([, value]) => value))];
   const joinedWords = texts.flatMap(words);
 
-  const found = [...every.flatMap(formats), ...namedValues(joinedWords),
-    ...namedValues(plainAssignments([server.command ?? '', ...args].flatMap(words)))];
+  const found = [...every.flatMap(formats), ...namedValues(joinedWords)];
+  // Whole values as the shell reads them, spaces included.
+  const launch = launchWords(typeof server.command === 'string' ? server.command : undefined, args);
+  launch.forEach((word, i) => {
+    const pair = namedValue(word);
+    if (pair && named(pair.key)) found.push(pair.value);
+    else if (i > 0 && !word.startsWith('-') && launch[i - 1].startsWith('-') && named(launch[i - 1])) found.push(word);
+  });
   for (const text of every) {
+    for (const m of text.matchAll(ASSIGNED_QUOTED)) if (named(m[1])) found.push(m[3], m[3].replace(/\\(.)/g, '$1'));
     // One by one: a call cannot take the half million values a hostile text holds.
     for (const v of namedValues(words(text), true)) found.push(v);
     const password = keyValuePassword(text);
@@ -170,7 +182,9 @@ export function secretsIn(server: ResolvedServer): string[] {
   // No name and no known format: as random as the scanner already reports.
   for (const word of every.flatMap(words)) {
     const value = word.slice(word.lastIndexOf('=') + 1);
-    if (value.length >= 20 && entropyBits(value) > 4.5) found.push(value);
+    // An address keeps its readable part: only what stands beside the password counts.
+    const parts = value.includes('://') ? formats(value).reduce((rest, secret) => rest.flatMap(r => r.split(secret)), [value]) : [value];
+    for (const part of parts) if (part.length >= 20 && entropyBits(part) > 4.5) found.push(part);
   }
   return [...new Set(found.map(v => v.replace(/^["']|["']$/g, '')).filter(worthMasking))];
 }
@@ -189,17 +203,34 @@ function replacer(secrets: string[]): (text: string) => string {
   const huge = all.filter(s => s.length > 2000);
   const small = all.filter(s => s.length <= 2000);
   // Case-insensitive: some checks lowercase names and hosts before quoting them.
-  const regex = small.length > 0 ? new RegExp(small.map(escape).join('|'), 'gi') : null;
+  // Each on its own, so that two overlapping secrets are both hidden in full;
+  // a hostile config with very many goes through one combined search.
+  const sources = small.map(escape);
+  const searches = (small.length > 200 ? [sources.join('|')] : sources).map(source => new RegExp(source, 'gi'));
   return text => {
-    let out = text;
-    // Formats first: masking a piece of one would stop it being recognized.
     // The text is also read on its own, for a value no config field gave us.
-    const own = new Set([...formats(out), ...namedValues(words(out), true)].filter(worthMasking));
+    const own = new Set([...formats(text), ...namedValues(words(text), true)].filter(worthMasking));
     // Too many to replace one by one: hide the whole string.
     if (own.size > 200) return MASK;
-    for (const s of own) out = out.split(s).join(MASK);
-    for (const s of huge) out = out.split(s).join(MASK);
-    return regex ? out.replace(regex, MASK) : out;
+    // Everything is looked up in the untouched text and hidden together:
+    // hiding a piece first would stop the whole from being recognized.
+    const spans: Array<[number, number]> = [];
+    for (const secret of [...own, ...huge]) {
+      for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + secret.length)) spans.push([at, at + secret.length]);
+    }
+    for (const search of searches) for (const m of text.matchAll(search)) spans.push([m.index, m.index + m[0].length]);
+    if (spans.length === 0) return text;
+    spans.sort((x, y) => x[0] - y[0]);
+    const parts: string[] = [];
+    let done = 0;
+    for (let i = 0; i < spans.length;) {
+      const start = spans[i][0];
+      let end = spans[i][1];
+      while (++i < spans.length && spans[i][0] < end) end = Math.max(end, spans[i][1]);
+      parts.push(text.slice(done, start), MASK);
+      done = end;
+    }
+    return parts.join('') + text.slice(done);
   };
 }
 
