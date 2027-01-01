@@ -72,7 +72,8 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
     if (!raw) continue;
     const whole = clean(raw);
     // "host:container[:mode]" is graded by the folder on this machine.
-    const source = /^[/~]/.test(raw) ? raw.split(':')[0] : raw;
+    // A volume name, a variable and a Windows drive are host sides too.
+    const source = containers.length > 0 ? raw.replace(/(?<=.):\/[^:]*(:[\w,]+)?$/, '') : /^[/~]/.test(raw) ? raw.split(':')[0] : raw;
     const value = source === raw || isRoot(source) ? whole : clean(source);
 
     // Where a folder appears inside a container says nothing about this machine.
