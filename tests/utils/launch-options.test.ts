@@ -4,6 +4,8 @@ import { describe, it, expect } from 'vitest';
 import { unwrapLaunch, launchedPackages } from '../../src/utils/launch-spec.js';
 import { extractServers } from '../../src/config/parser.js';
 import { scanSecrets } from '../../src/scanners/secret-scanner.js';
+import { scanPermissions } from '../../src/scanners/permission-scanner.js';
+import { maskText, secretsIn } from '../../src/utils/mask.js';
 import type { ResolvedServer } from '../../src/types/config.js';
 
 const LINE = 'npx evil@latest';
@@ -16,19 +18,25 @@ describe('the package behind a wrapper option', () => {
     ['bash', ['-lc', '--', LINE]], ['fish', ['--command=' + LINE]], ['bash', ['--norc', '-c', '+x', LINE]],
     ['cmd', ['/c' + LINE]], ['cmd', ['//c', LINE]], ['cmd.exe', ['/d', '/s', '/C', LINE]],
     ['pwsh', ['-comm', LINE]], ['powershell', ['/Command', LINE]], ['su', ['--command=' + LINE]],
+    ['bash', ['-c', 'exec "$@"', 'bash', 'npx', 'evil@latest']],
+    ['su', ['-c' + LINE]], ['script', ['-q', '-c' + LINE]], ['pnpm', ['-c', 'exec', LINE]], ['yarn', ['exec', LINE]],
   ])('%s %j', (command, args) => {
     expect(launchedPackages(command, args).map(p => p.spec)).toContain('evil@latest');
   });
 
   it.each<[string, string[]]>([
     ['env', ['--split-s=' + LINE]], ['env', ['--new-option', 'x']], ['bash', ['-c' + LINE]], ['sh', ['-c']],
+    ['fish', ['-C', LINE]], ['fish', ['--init-command=' + LINE, 's.fish']], ['zsh', ['--emulate', 'sh', '-c', LINE]],
+    ['fish', ['-c', 'node s.js', '-C', LINE]], ['bash', ['-c', '$0 $1', 'npx', 'evil@latest']],
+    ['env', ['--split-string='.repeat(20000) + LINE]], ['env', [...Array(15000).fill('-S'), LINE]],
     ['cmd', ['/s/c', LINE]], ['pwsh', ['-enco', 'bgBwAHgA']],
   ])('%s %j is reported when it cannot be read', (command, args) => {
     expect(unwrapLaunch(command, args).unreadable).not.toEqual([]);
   });
 
   it.each<[string, string[]]>([
-    ['env', ['-i', 'A=b', 'node', 's.js']], ['bash', ['/opt/start.sh', '-c', 'x']], ['sh', ['-e', 'run.sh']],
+    ['env', ['-i', 'A=b', 'node', 's.js']], ['bash', ['/opt/start.sh', '-c', 'x']], ['sh', ['-e', 'run.sh']], ['bash', ['--login', '-c', 'node s.js', 'name']],
+    ['bash', ['-c', 'exec "$@"', 'bash', 'npx', '-y', 'a@1.0.0']],
     ['powershell', ['-ExecutionPolicy', 'Bypass', '-File', 'a.ps1']], ['cmd', ['/c', 'npx', '-y', 'a@1.0.0']], ['bash', ['-c', 'npx -y a@1.0.0']],
   ])('%s %j stays quiet', (command, args) => {
     expect(unwrapLaunch(command, args).unreadable).toEqual([]);
@@ -42,4 +50,25 @@ it('reads a number among the args as text, so it is masked like text', () => {
 
 it.each(['replace_me', 'replace-me', 'change_this', 'replace_with_password'])('%s is a stand-in, not a password', (value) => {
   expect(scanSecrets({ name: 's', toolName: 't', configPath: '/c', command: 'x', env: { DB_PASSWORD: value } } as ResolvedServer)).toEqual([]);
+});
+
+describe('a docker mount written as one word', () => {
+  const high = (...args: string[]) => scanPermissions({ name: 's', toolName: 't', configPath: '/c', command: 'docker', args: ['run', '-i', '--rm', ...args, 'img:1.0.0'] } as ResolvedServer)
+    .filter(f => f.severity === 'HIGH');
+  it.each(['-v/etc:/host-etc', '-v/root:/host', '-v/Users/alice:/host', '-itv/etc:/x', '-v~:/x', '-v=/etc:/x', '-v/Users/alice/.ssh:/keys'])('%s is HIGH', (a) => {
+    expect(high(a)).not.toEqual([]);
+  });
+  it('is graded by the folder on this machine, not inside the container', () => {
+    expect(high('-v', '/Users/alice/mcp-config:/root/.config/mcp')).toEqual([]);
+    expect(high('-v/Users/alice/mcp-config:/root/.config/mcp')).toEqual([]);
+  });
+});
+
+it.each(['Authorization: Bot huntertwo', 'Authorization: SSWS huntertwo', 'Authorization:Bot huntertwo', 'X-Api-Key:huntertwo',
+  'Authorization: Digest username="bob", response="huntertwo"', 'Authorization: Bearer huntertwo'])('%s is masked whatever the scheme', (header) => {
+  for (const args of [['s.js', '--header', header], ['-c', `curl -H '${header}' https://h.example/x`]]) {
+    const server = { name: 's', toolName: 't', configPath: '/c', command: 'sh', args } as ResolvedServer;
+    if (header.includes('Digest') && args[0] === '-c') continue;
+    expect(maskText(JSON.stringify(args), secretsIn(server))).not.toContain('huntertwo');
+  }
 });

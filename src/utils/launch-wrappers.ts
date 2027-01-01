@@ -87,17 +87,23 @@ const ENV_PLAIN = /^(-|-[i0v]+|--(ignore-environment|null|debug|list-signal-hand
 const ENV_VALUE = /^(-[i0v]*[uC]|--unset|--chdir)$/;
 const ENV_JOINED = /^(-[i0v]*[uC].|--(unset|chdir)=)/;
 
-function envCommand(args: string[], unreadable: Set<string>): string[] {
+function envCommand(given: string[], unreadable: Set<string>): string[] {
+  let args = given;
+  let splits = 0;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     // -S holds env's own options and the command in one string, joined or not.
     const split = /^(?:-[i0v]*S|--split-string(?:=|$))([\s\S]*)$/.exec(a);
     if (split) {
+      if (++splits > MAX_DEPTH) {
+        unreadable.add(TOO_DEEP);
+        return [];
+      }
       const line = split[1] || (args[++i] ?? '');
-      return envCommand([...splitCommandLine(line, 'posix', unreadable).flat(), ...args.slice(i + 1)], unreadable);
-    }
-    if (a === '--') return args.slice(i + 1);
-    if (ENV_VALUE.test(a)) i++;
+      args = [...splitCommandLine(line, 'posix', unreadable).flat(), ...args.slice(i + 1)];
+      i = -1;
+    } else if (a === '--') return args.slice(i + 1);
+    else if (ENV_VALUE.test(a)) i++;
     else if (!a.startsWith('-')) {
       if (!ASSIGNMENT.test(a)) return args.slice(i);
     } else if (!ENV_PLAIN.test(a) && !ENV_JOINED.test(a)) unreadable.add('env is given an option mcp-scan does not know');
@@ -105,22 +111,34 @@ function envCommand(args: string[], unreadable: Set<string>): string[] {
   return [];
 }
 
-// The line a shell is told to run: with a "c" among its flags it is the first
-// word that is not an option, wherever the flag stands. Without one the shell
-// runs a script file.
-function shellLine(args: string[], unreadable: Set<string>): string | undefined {
+const LINE_FLAG = /^(-[a-zA-Z]*c|--(command|cmd|exec|run|call))$/;
+
+const namesRunner = (args: string[]) => args.some(a => a.split(/[\s=;&|"'`()]+/).some(w => w !== '' && RUNNERS.has(launcher(w.replace(/^-[a-zA-Z](?=[a-z])/, '')))));
+
+// The commands a shell is told to run: with a "c" among its flags the line is
+// the first word that is not an option, wherever the flag stands. Without one
+// the shell runs a script file. Shells differ in their options, so a runner
+// named in any other word is reported instead of guessed at.
+function shellCommands(args: string[], unreadable: Set<string>): string[][] | undefined {
   let told = false;
+  let line: string | undefined;
   let i = 0;
   for (; i < args.length && /^[-+]./.test(args[i]); i++) {
     const a = args[i];
     if (a === '--') { i++; break; }
-    if (a.startsWith('--command=')) return a.slice(10);
+    if (a.startsWith('--command=')) { line = a.slice(10); break; }
     if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(a) || a === '--command') told = true;
     else if (/\s/.test(a)) unreadable.add('a shell option holds a whole line');
     if (/^[-+][a-zA-Z]*[oO]$/.test(a) || a === '--rcfile' || a === '--init-file') i++;
   }
-  if (told && args[i] === undefined) unreadable.add('a shell is told to run a line that is not there');
-  return told ? args[i] : undefined;
+  if (told) line ??= args[i];
+  if (told && line === undefined) unreadable.add('a shell is told to run a line that is not there');
+  const commands = line === undefined ? undefined : splitCommandLine(line, 'posix', unreadable);
+  // sh -c 'exec "$@"' name npx ...: the words after the name are the command.
+  const all = commands?.some(words => words.some(w => w === '$@' || w === '$*'));
+  const unfollowed = [...args.slice(0, i), ...(all ? [] : args.slice(i + 1))];
+  if (/^[-+]/.test(args[0] ?? '') && namesRunner(line === undefined ? args : unfollowed)) unreadable.add('a package runner stands in a shell option mcp-scan does not know');
+  return all ? commands!.map(words => words.flatMap(w => (w === '$@' || w === '$*' ? args.slice(i + 2) : [w]))) : commands;
 }
 
 interface Walk { commands: Command[]; unreadable: Set<string> }
@@ -156,13 +174,20 @@ function inner(name: string, args: string[], out: Walk): string[][] {
     if (at >= 0) return [args.slice(at)];
   } else if (name === 'pnpm' || name === 'yarn') {
     const at = args.indexOf('exec');
-    if (at >= 0) return [args.slice(at + 1).filter(a => a !== '--')];
+    const rest = at < 0 ? [] : args.slice(at + 1).filter(a => a !== '--');
+    // One word with spaces is a whole line for their shell mode.
+    if (/\s/.test(rest[0] ?? '')) lines.push(rest.join(' '));
+    else if (at >= 0) return [rest];
   } else if (!LAUNCHERS.has(name) && !INERT.has(name)) {
     // sudo, timeout, wsl, volta run: whatever it is, a launcher named later runs.
     const at = args.findIndex(a => LAUNCHERS.has(launcher(a)));
-    // A line may be joined to its flag, and PowerShell starts one with "&".
-    const spaced = (at < 0 ? args : args.slice(0, at)).map(a => a.replace(/^(--?[\w-]+=)?\s*(&\s*)?/, ''))
-      .filter(a => /\s/.test(a) && LAUNCHERS.has(launcher(a.trim().split(/\s/, 1)[0])));
+    // A whole line starts with a launcher, or stands behind a flag that takes
+    // one (su -c, --command=). PowerShell starts a line with "&".
+    const spaced = (at < 0 ? args : args.slice(0, at)).flatMap((a, i, all) => {
+      const line = a.replace(/^(--?[\w-]+=|-[a-zA-Z](?=[a-z]))?\s*(&\s*)?/, '');
+      const told = LINE_FLAG.test(all[i - 1] ?? '') || /^(-c|--(command|cmd|exec|run|call)=)/.test(a);
+      return /\s/.test(line) && (told || LAUNCHERS.has(launcher(line.trim().split(/\s/, 1)[0]))) ? [line] : [];
+    });
     lines.push(...spaced);
     if (at >= 0) return [args.slice(at), ...lines.flatMap(l => splitCommandLine(l, 'posix', out.unreadable))];
   }
@@ -191,9 +216,10 @@ function unwrap(command: string, args: string[], depth: number, out: Walk): void
     // eval joins its words and reads them again.
     // "eval $(fnm env)" sets up the shell from a tool's own output.
     const joined = args.join(' ');
-    const line = name === 'eval' ? (/^\s*(\$\(|`|\$$)/.test(joined) ? undefined : joined) : shellLine(args, out.unreadable);
-    if (line !== undefined) {
-      for (const words of splitCommandLine(line, 'posix', out.unreadable)) fromWords(words, depth + 1, out);
+    const commands = name !== 'eval' ? shellCommands(args, out.unreadable)
+      : /^\s*(\$\(|`|\$$)/.test(joined) ? undefined : splitCommandLine(joined, 'posix', out.unreadable);
+    if (commands) {
+      for (const words of commands) fromWords(words, depth + 1, out);
       return;
     }
   }
