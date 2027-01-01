@@ -39,12 +39,12 @@ describe('Pinning Scanner (TQ-S-03 ticket 1)', () => {
     expect(findings).toHaveLength(0);
   });
 
-  it('passes a caret range', () => {
+  it('flags a caret range as HIGH: it is not one release', () => {
     const findings = scanPinning({
       name: 'test', toolName: 't', configPath: 'p', command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-memory@^1.2.3'],
     });
-    expect(findings).toHaveLength(0);
+    expect(findings.map(f => f.severity)).toEqual(['HIGH']);
   });
 
   it('flags @latest named through --package=', () => {

@@ -4,8 +4,9 @@ import { Severity } from '../types/severity.js';
 import { logger } from '../utils/logger.js';
 import { fetchWithTimeout } from '../utils/fetch-with-timeout.js';
 import { loadCveSnapshot } from '../utils/cve-snapshot.js';
-import { parsePackageSpec, npxPackageCandidates, launcher } from '../utils/npm-args.js';
-import { primaryNpm } from '../utils/launch-spec.js';
+import { parsePackageSpec } from '../utils/npm-args.js';
+import { primaryNpm, launchedPackages } from '../utils/launch-spec.js';
+import { pinState } from '../utils/version-grade.js';
 import { parseCvssVector } from 'vuln-vects';
 import semver from 'semver';
 
@@ -87,65 +88,30 @@ function vulnSeverityToFinding(severity: Severity): { id: FindingId; severity: S
 }
 
 /**
- * Config-only pinning check (TQ-S-03 ticket 1). "@latest" (or "@*") means
- * "whatever ships tomorrow", so it is graded HIGH. A missing version is
- * MEDIUM: most documented example configs ship unpinned, and HIGH there
- * would fail roughly a third of official README configs (measured in
- * study-evidence/README-MEASURE.md). Ranges like ^1.2.3 count as pinned.
- * Grades every candidate npxPackageCandidates returns, so a hidden
- * --package spec cannot slip an unpinned package past the check.
+ * Config-only pinning check over every launched package. A range, a floating
+ * image tag or a git ref short of a full commit is HIGH: the author asked for
+ * code that can change. A missing version stays MEDIUM, because most official
+ * README configs ship unpinned and HIGH would fail about a third of them
+ * (study-evidence/README-MEASURE.md).
  */
 export function scanPinning(server: ResolvedServer): Finding[] {
-  const cmd = launcher(server.command);
-  let specs: string[] = [];
-  if (cmd === 'npx' || cmd === 'npm') {
-    specs = npxPackageCandidates(server.args, server.command);
-  } else if (cmd === 'uvx' || cmd === 'bunx') {
-    const list = (Array.isArray(server.args) ? server.args : [])
-      .filter((a): a is string => typeof a === 'string');
-    const valueFlags = new Set(['--from', '--with', '--python', '-p', '--directory', '--from-file']);
-    for (let i = 0; i < list.length; i++) {
-      const a = list[i];
-      if (valueFlags.has(a)) { i++; continue; }
-      if (a.startsWith('-')) continue;
-      specs = [a];
-      break;
-    }
-  } else {
-    return [];
-  }
-
-  const findings: Finding[] = [];
-  for (const spec of [...new Set(specs)]) {
-    const m = spec.match(/@([^/@]*)$/);
-    const version = m ? m[1] : null;
-    if (version === 'latest' || version === '*') {
-      findings.push({
-        id: 'unpinned-package',
-        severity: 'HIGH',
-        description: `Package '${spec}' tracks the latest release with no version pin. Every run can install different code.`,
-        fixRecommendation: 'Pin an exact version, for example pkg@1.2.3.',
-        fixable: false,
-      });
-    } else if (version === null) {
-      findings.push({
-        id: 'unpinned-package',
-        severity: 'MEDIUM',
-        description: `Package '${spec}' has no version pin. The installed version can change without the config changing.`,
-        fixRecommendation: 'Pin an exact version, for example pkg@1.2.3.',
-        fixable: false,
-      });
-    } else if (['next', 'beta', 'canary', 'nightly'].includes(version)) {
-      findings.push({
-        id: 'unpinned-package',
-        severity: 'MEDIUM',
-        description: `Package '${spec}' follows the floating '${version}' tag instead of a fixed version.`,
-        fixRecommendation: 'Pin an exact version, for example pkg@1.2.3.',
-        fixable: false,
-      });
-    }
-  }
-  return findings;
+  return launchedPackages(server.command, server.args).flatMap((p): Finding[] => {
+    const state = pinState(p);
+    if (state === 'pinned') return [];
+    const description = {
+      missing: `Package '${p.spec}' has no version pin. The installed version can change without the config changing.`,
+      tag: `Package '${p.spec}' follows the floating '${p.version}' tag instead of a fixed version.`,
+      floating: `Package '${p.spec}' does not name one fixed release. Every run can install different code.`,
+    }[state];
+    return [{
+      id: 'unpinned-package',
+      severity: state === 'floating' ? 'HIGH' : 'MEDIUM',
+      description,
+      fixRecommendation: p.ecosystem === 'oci' ? 'Pin an image digest, for example image@sha256:...'
+        : p.ecosystem === 'git' ? 'Pin a full commit hash.' : p.ecosystem === 'pypi' ? 'Pin an exact version, for example pkg==1.2.3.' : 'Pin an exact version, for example pkg@1.2.3.',
+      fixable: false,
+    }];
+  });
 }
 
 export type VersionMatch = true | false | 'unknown';

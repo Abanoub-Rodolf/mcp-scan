@@ -39,9 +39,11 @@ export function npmPackage(spec: string, ecosystem: 'npm' | 'jsr' = 'npm'): Laun
   // owner/repo without a scope is npm's GitHub shorthand.
   if (GIT.test(spec) || /^[A-Za-z0-9][\w.-]*\/[\w.-]+(#.*)?$/.test(spec)) return gitPackage(spec);
   // A tarball URL carries no version text to grade.
-  if (/^https?:/i.test(spec) || /\s/.test(spec)) return null;
+  if (/^https?:/i.test(spec)) return null;
   const at = spec.indexOf('@', 1);
   const name = parsePackageSpec(spec).name;
+  // A range may hold spaces (">=1 <2"); a name never does.
+  if (/\s/.test(name)) return null;
   return { ecosystem, name, version: at > 0 && spec.slice(at + 1) ? spec.slice(at + 1) : null, spec };
 }
 
