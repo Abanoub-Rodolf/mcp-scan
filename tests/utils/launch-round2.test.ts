@@ -113,3 +113,13 @@ describe('everyday lines that only look like a variable command', () => {
     expect(unwrapLaunch(command, args).unreadable).toEqual([]);
   });
 });
+
+describe('a --mount host folder', () => {
+  const found = (...mount: string[]) => scanPermissions(server('docker', ['run', ...mount, 'img:1.2.3']));
+  it.each([['--mount', 'type=bind,source=/etc,target=/data'], ['--mount=type=bind,src=/home/alice/,dst=/data']])('%j is HIGH', (...mount) => {
+    expect(found(...mount).some(f => f.severity === 'HIGH')).toBe(true);
+  });
+  it('a project folder stays quiet', () => {
+    expect(found('--mount', 'type=bind,source=/Users/alice/projects/app,target=/etc/app')).toEqual([]);
+  });
+});

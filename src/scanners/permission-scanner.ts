@@ -61,7 +61,11 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
   for (const arg of written) {
     if (typeof arg !== 'string') continue;
     // Strip --flag=/path prefixes so '--dir=/etc' is evaluated like '/etc'.
-    const raw = arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg;
+    // A --mount spec is graded by its source. A root source has its own finding.
+    const mounted = /(?:^|,|^--mount=)(?:source|src)=([^,]*)/.exec(arg)?.[1];
+    if (mounted !== undefined && arg.includes(',') && isRoot(mounted)) continue;
+    const raw = mounted !== undefined && arg.includes(',') ? mounted
+      : arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg;
     if (!raw) continue;
     const whole = clean(raw);
     // "host:container[:mode]" is graded by the folder on this machine.
