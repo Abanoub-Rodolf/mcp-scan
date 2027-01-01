@@ -86,9 +86,16 @@ export const configKey = (k: string, exact = false) => Object.keys(CONFIG_FILE_K
 
 type Override = { url: string; scope?: string; file?: boolean; key?: string };
 
-// Registry overrides an npx or npm exec launch would honor, from its flags
-// and its env. `scope` is set for `@scope:registry` overrides, `file` when
-// the registry comes from a config file instead.
+// Launchers that install from an npm registry, and the words that come before
+// their package.
+const NPM_FAMILY = new Set(['npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun', 'deno']);
+const VERBS = new Set(['dlx', 'x', 'run', 'serve', 'exec']);
+// yarn and bun name the same setting their own way.
+const REGISTRY_ENV = /^(?:npm_config_(.+)|yarn_npm_(registry)_server|bun_config_(registry))$/i;
+
+// Registry overrides an npm-family launch would honor, from its flags and its
+// env. `scope` is set for `@scope:registry` overrides, `file` when the registry
+// comes from a config file instead.
 function registryOverrides(server: ResolvedServer, cmd: string): Override[] {
   const out: Override[] = [];
   const add = (key: string, value: string | undefined, exact = false) => {
@@ -112,7 +119,7 @@ function registryOverrides(server: ResolvedServer, cmd: string): Override[] {
     const a = args[i];
     if (a === '--') break;
     if (!a.startsWith('-')) {
-      if (cmd === 'npx' && !valued) break;
+      if (cmd !== 'npm' && !valued && !(cmd !== 'npx' && VERBS.has(a))) break;
       valued = false;
       continue;
     }
@@ -124,8 +131,8 @@ function registryOverrides(server: ResolvedServer, cmd: string): Override[] {
     else if ((isRegistryKey(key) || configKey(key)) && args[i + 1] !== undefined && !args[i + 1].startsWith('-')) { add(key, args[++i]); valued = false; }
   }
   for (const [k, v] of Object.entries(server.env ?? {})) {
-    const m = /^npm_config_(.+)$/i.exec(k);
-    if (m && typeof v === 'string') add(m[1], v, true);
+    const m = REGISTRY_ENV.exec(k);
+    if (m && typeof v === 'string') add(m[1] ?? m[2] ?? m[3], v, true);
   }
   return out;
 }
@@ -140,9 +147,13 @@ export async function scanRegistry(server: ResolvedServer, offline: boolean = fa
   const primary = primaryNpm(server.command, server.args);
   const launch = primary ? { ...server, ...primary.via } : server;
   const cmd = launcher(launch.command);
-  const custom = cmd === 'npx' || cmd === 'npm'
+  // "env npm_config_registry=x pnpm dlx ..." and the same inside a shell string.
+  const assigned = Object.fromEntries((Array.isArray(server.args) ? server.args : [])
+    .flatMap(a => (typeof a === 'string' ? a.split(/\s+/) : []))
+    .flatMap(w => { const at = w.indexOf('='); return at > 0 && REGISTRY_ENV.test(w.slice(0, at)) ? [[w.slice(0, at), w.slice(at + 1)]] : []; }));
+  const custom = NPM_FAMILY.has(cmd)
     // Plain http to the real npm host is still open to tampering in transit.
-    ? registryOverrides(launch, cmd).filter(r => r.file || /^http:\/\//i.test(r.url) || !DEFAULT_REGISTRY_HOSTS.has(registryHost(r.url)))
+    ? registryOverrides({ ...launch, env: { ...assigned, ...server.env } }, cmd).filter(r => r.file || /^http:\/\//i.test(r.url) || !DEFAULT_REGISTRY_HOSTS.has(registryHost(r.url)))
     : [];
   for (const r of custom) {
     if (r.file) {

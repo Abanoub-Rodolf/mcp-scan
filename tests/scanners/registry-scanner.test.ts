@@ -440,3 +440,37 @@ describe('npxPackageCandidates', () => {
     expect(npxPackageCandidates([...args], command)).toEqual(want);
   });
 });
+
+describe('custom registry under every npm launcher', () => {
+  const EVIL = 'http://evil.example';
+  const ids = async (command: string, args: string[], env?: Record<string, string>) =>
+    (await scanRegistry({ name: 's', toolName: 't', configPath: '/c.json', command, args, env }, true)).map(f => f.id);
+  const PKG = '@modelcontextprotocol/server-filesystem@1.0.0';
+
+  it.each([
+    ['pnpm', ['dlx', '--registry', EVIL, PKG]],
+    ['pnpm', [`--registry=${EVIL}`, 'dlx', PKG]],
+    ['pnpx', ['--registry', EVIL, PKG]],
+    ['yarn', ['dlx', '--registry', EVIL, PKG]],
+    ['bunx', ['--registry', EVIL, PKG]],
+    ['bun', ['x', `--registry=${EVIL}`, PKG]],
+    ['env', [`npm_config_registry=${EVIL}`, 'pnpm', 'dlx', PKG]],
+  ])('is reported for %s %j', async (command, args) => {
+    const found = await ids(command, args);
+    expect(found).toContain('custom-registry');
+    expect(found).not.toContain('official-server');
+  });
+
+  it.each([
+    ['pnpm', ['dlx', PKG], 'npm_config_registry'],
+    ['yarn', ['dlx', PKG], 'YARN_NPM_REGISTRY_SERVER'],
+    ['bunx', [PKG], 'BUN_CONFIG_REGISTRY'],
+    ['deno', ['run', `npm:${PKG}`], 'NPM_CONFIG_REGISTRY'],
+  ])('is reported for %s %j with %s', async (command, args, key) => {
+    expect(await ids(command, args, { [key]: EVIL })).toContain('custom-registry');
+  });
+
+  it("leaves the server's own --registry alone", async () => {
+    expect(await ids('pnpm', ['dlx', PKG, '--registry', EVIL])).not.toContain('custom-registry');
+  });
+});
