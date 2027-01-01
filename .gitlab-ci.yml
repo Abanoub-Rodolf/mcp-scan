@@ -1,4 +1,5 @@
 default:
+  interruptible: true
   before_script:
     - npm ci
   # Runner-side failures only (image pull DNS timeouts, runner lost).
@@ -43,6 +44,8 @@ variables:
 # run the full 7-job matrix on every push. Only push pipelines are dropped:
 # schedules, API and web pipelines on the same branch still run.
 workflow:
+  auto_cancel:
+    on_new_commit: interruptible
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     # A conflicted MR gets no MR pipeline (GitLab behavior), so pushes to it run
@@ -84,7 +87,12 @@ build:
   stage: build
   image: node:${NODE_VERSION}
   extends: .node-matrix
-  rules: *mr-and-branch
+  # build/test/action-bundle decide in their first script step (build exits
+  # only on docs-only). lint, typecheck and audit always run.
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
   needs:
     - lint
   cache:
@@ -98,13 +106,30 @@ build:
       - data/
     expire_in: 1 hour
   script:
+    - |
+      # smart-ci-decision: docs-only MRs skip build; anything else runs it.
+      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
+        grc=0
+        printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$' || grc=$?
+        if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
+        if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
+          echo "smart-ci: only docs files changed, skipping build"
+          exit 0
+        fi
+      fi
     - npm run build
 
 test:
   stage: test
   image: node:${NODE_VERSION}
   extends: .node-matrix
-  rules: *mr-and-branch
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
   needs:
     - build
   cache:
@@ -112,15 +137,43 @@ test:
     paths:
       - node_modules/
     policy: pull
+  # A docs-only MR runs the tests that read docs or the tracked file list.
+  # Everything else runs npm test (2 min): many suites read files, other tests
+  # or dist/ with no import of what changed, so a pick could miss them.
   script:
-    - npm test
+    - |
+      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
+    - |
+      # smart-ci-mode: MR pipelines only, never tags. A failed fetch, diff or
+      # grep or an empty list runs everything.
+      base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
+      run=""
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -z "${CI_COMMIT_TAG:-}" ] && [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
+        git fetch -q --depth=1 origin "$base" 2>/dev/null || echo "smart-ci: base fetch failed"
+        changed=$(git diff --no-renames --name-only "$base..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed"; changed=""; }
+        dgrc=0
+        printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$' || dgrc=$?
+        if [ -n "$changed" ] && [ "$dgrc" -eq 1 ]; then
+          run=$(git grep -lE '\.md|ls-files' -- 'tests/*.test.ts') || run=""
+        fi
+      fi
+      if [ -n "$run" ]; then
+        echo "affected: only docs changed, running:"; echo "$run"
+        npx vitest run $run
+      else
+        echo "affected: full test run"
+        npm test
+      fi
 
 # The shipped action bundle is committed, so a source change without a
 # rebuild (or a bundle that was never added) fails the MR, not the release.
 action-bundle:
   stage: test
   image: node:20
-  rules: *mr-and-branch
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
   needs:
     - build
   cache:
@@ -129,6 +182,20 @@ action-bundle:
       - node_modules/
     policy: pull
   script:
+    - |
+      # smart-ci-decision: style/docs-only MRs skip action-bundle; anything else runs it.
+      if ! command -v git >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git >/dev/null 2>&1 || true; fi
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] && [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        if ! git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" 2>/dev/null; then echo "smart-ci: base fetch failed, running everything"; fi
+        changed=$(git diff --no-renames --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" 2>/dev/null) || { echo "smart-ci: base diff failed, running everything"; changed=""; }
+        grc=0
+        printf '%s\n' "$changed" | grep -qvE '^docs/.*\.md$|^[^/]+\.md$|\.(css|scss|woff|woff2|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico|avif)$' || grc=$?
+        if [ "$grc" -gt 1 ]; then echo "smart-ci: grep check failed, running everything"; fi
+        if [ -n "$changed" ] && [ "$grc" -eq 1 ]; then
+          echo "smart-ci: only style/docs files changed, skipping action-bundle"
+          exit 0
+        fi
+      fi
     - npm run build:action
     - git diff --exit-code action/dist
     - test -z "$(git status --porcelain action/dist)"
