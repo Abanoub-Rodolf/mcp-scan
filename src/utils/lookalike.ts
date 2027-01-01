@@ -44,8 +44,9 @@ function wordTypo(a: string, b: string): number | null {
   // "maps" and "map", "s3" and "s4" are different things, not slips.
   if (a === `${b}s` || b === `${a}s` || a.replace(/\d/g, '') === b.replace(/\d/g, '')) return null;
   const length = Math.max(a.length, b.length);
-  // Short words are all one edit apart, so only a swap or doubled letter counts.
-  if (length <= 4) return length >= 3 && isSwapOrDouble(a, b) ? 1 : null;
+  // Short words are all one edit apart, so only a swap, a doubled letter or a
+  // letter dropped from a four letter word ("tie" for "time") counts.
+  if (length <= 4) return length >= 3 && (isSwapOrDouble(a, b) || (a.length === 3 && b.length === 4 && typoDistance(a, b) === 1)) ? 1 : null;
   const distance = typoDistance(a, b);
   return distance <= (length >= 12 ? 2 : 1) ? distance : null;
 }
