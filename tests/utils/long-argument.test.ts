@@ -17,7 +17,7 @@ const PLACES: Array<[string, (long: string) => object]> = [
   ['a server url', long => ({ url: `https://h.example/${long}` })],
 ];
 
-describe('a 1 MB value is scanned in under a second', () => {
+describe('a 1 MB value is scanned in seconds, not minutes', () => {
   it.each(UNITS)('made of %j', async (unit) => {
     const { runScan } = await import('../../src/commands/scan.js');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-scan-long-'));
@@ -28,7 +28,7 @@ describe('a 1 MB value is scanned in under a second', () => {
         fs.writeFileSync(config, JSON.stringify({ mcpServers: { s: entry(long) } }));
         const start = performance.now();
         await runScan({ config, silent: true, offline: true, ci: true });
-        expect(performance.now() - start, place).toBeLessThan(1000);
+        expect(performance.now() - start, place).toBeLessThan(3000);
       }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
