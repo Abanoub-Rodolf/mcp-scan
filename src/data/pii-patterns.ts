@@ -57,7 +57,7 @@ function isPrivateIp(ip: string): boolean {
 export const PII_PATTERNS: PiiPattern[] = [
   {
     name: 'Email',
-    regex: /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/,
+    regex: /\b[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,253}\.[a-zA-Z]{2,63}\b/,
     mask: '[EMAIL_MASKED]'
   },
   {

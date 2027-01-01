@@ -1,6 +1,18 @@
 import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 
+// "a.*b.*c" on one line, each part looked for once after the one before.
+function lineHas(text: string, ...parts: RegExp[]): boolean {
+  return text.split(/[\n\r\u2028\u2029]/).some(line => {
+    let rest = line;
+    return parts.every(part => {
+      const m = part.exec(rest);
+      if (m) rest = rest.slice(m.index + m[0].length);
+      return m !== null;
+    });
+  });
+}
+
 /**
  * Static analysis for reverse shells, eval() abuse, and data exfiltration.
  * Upgraded to include cross-origin exfiltration analysis.
@@ -22,7 +34,7 @@ export function scanAst(server: ResolvedServer, allowedDomains: string[] = []): 
   }
 
   // 2. Detect data exfiltration tools
-  if (/\|\s*(curl|wget|nc|netcat|socat)/i.test(fullCommand) || /\b(curl|wget)\b.*\|/i.test(fullCommand)) {
+  if (/\|\s*(curl|wget|nc|netcat|socat)/i.test(fullCommand) || lineHas(fullCommand, /\b(curl|wget)\b/i, /\|/)) {
     findings.push({
       id: 'data-exfiltration-risk',
       severity: 'CRITICAL',
@@ -33,7 +45,7 @@ export function scanAst(server: ResolvedServer, allowedDomains: string[] = []): 
 
   // 3. Detect network calls to external IPs/domains in tool args
   const ipRegex = /\b(?:\d{1,3}\.){3}\d{1,3}\b/;
-  const domainRegex = /\b(?:https?:\/\/)?(?:[\w-]+\.)+[\w-]{2,}\b/;
+  const domainRegex = /\b(?:https?:\/\/)?(?:[\w-]{1,63}\.){1,30}[\w-]{2,63}\b/;
   // Without a scheme, "index.js" and "example.com" have the same shape. A local file
   // path arg (the common way to configure a stdio MCP server) would otherwise false-positive.
   const fileExtensions = new Set([
@@ -117,7 +129,7 @@ export function scanAst(server: ResolvedServer, allowedDomains: string[] = []): 
   // 6. Detect reverse shells. A bare 'nc' arg or a --nc flag is not a
   // reverse shell; require connection intent (an -e/-c exec flag, or an
   // IP/host followed by a port).
-  if (/\b(?:nc|netcat)\b.*\s(?:-[ec]\b|--exec\b)/i.test(fullCommand) ||
+  if (lineHas(fullCommand, /\b(?:nc|netcat)\b/i, /\s(?:-[ec]\b|--exec\b)/i) ||
       /\b(?:nc|netcat)\s+(?:-[a-z]+\s+)*\d{1,3}(?:\.\d{1,3}){3}\s+\d{1,5}/i.test(fullCommand)) {
     findings.push({
       id: 'reverse-shell-risk',
@@ -127,7 +139,7 @@ export function scanAst(server: ResolvedServer, allowedDomains: string[] = []): 
   }
 
   // 7. Detect Python dangerous functions in inline code
-  if (/\bpython\d*\b.*-c.*(exec|eval)\s*\(/i.test(fullCommand)) {
+  if (lineHas(fullCommand, /\bpython\d*\b/i, /-c/i, /(exec|eval)\s{0,20}\(/i)) {
     findings.push({
       id: 'python-inline-execution',
       severity: 'CRITICAL',
@@ -138,7 +150,7 @@ export function scanAst(server: ResolvedServer, allowedDomains: string[] = []): 
   // 8. Detect Node.js inline code execution. Requires -e as its own flag
   // token; '--eval', '--experimental-*' and other flags that merely
   // contain '-e' are not inline execution.
-  if (/\bnode\b.*\s-e(?:\s|$)/i.test(fullCommand)) {
+  if (lineHas(fullCommand, /\bnode\b/i, /\s-e(?:\s|$)/i)) {
     findings.push({
       id: 'node-inline-execution',
       severity: 'HIGH',

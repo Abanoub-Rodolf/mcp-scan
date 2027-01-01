@@ -27,7 +27,8 @@ export function scanTyposquat(server: ResolvedServer): Finding[] {
 function gradeName(packageName: string, ecosystem: Ecosystem | 'bin'): Finding[] {
   const trusted = ecosystem === 'pypi' ? PYPI_TRUSTED : ecosystem === 'bin' ? ALL_TRUSTED : NPM_TRUSTED;
   const name = ecosystem === 'pypi' ? pypiName(packageName) : packageName;
-  if (trusted.has(name)) return [];
+  // npm and PyPI refuse longer names, and comparing one would take minutes.
+  if (trusted.has(name) || name.length > 214) return [];
   const match = findLookalike(name, trusted);
   if (!match) return [];
   return [{

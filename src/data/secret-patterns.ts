@@ -30,7 +30,7 @@ export const SECRET_PATTERNS: SecretPattern[] = [
   { name: 'Google Cloud API Key', regex: /AIza[0-9A-Za-z-_]{35}/ },
   { name: 'Google OAuth Client Secret', regex: /GOCSPX-[a-zA-Z0-9-_]{28}/ },
   { name: 'Supabase API Key', regex: /sbp_[a-zA-Z0-9]{34}/ },
-  { name: 'JWT Token', regex: /eyJ[A-Za-z0-9-_=]+\.eyJ[A-Za-z0-9-_=]+\.[A-Za-z0-9-_.+/=]+/ },
+  { name: 'JWT Token', regex: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9-_=]+\.eyJ[A-Za-z0-9-_=]+\.[A-Za-z0-9-_.+/=]+/ },
   // Firebase uses same AIza prefix as Google Cloud - deduplicated intentionally
   { name: 'Vercel API Token', regex: /\bv1\.[a-zA-Z0-9]{24}\b/ },
   { name: 'Azure Connection String', regex: /AccountName=[a-zA-Z0-9]+;AccountKey=[a-zA-Z0-9/+=]{88}/ },
@@ -68,7 +68,7 @@ export const SECRET_PATTERNS: SecretPattern[] = [
   // matched across newlines, joining an unrelated URL early in a source
   // file to the nearest later '@' (e.g. a jsdoc "@param") - confirmed
   // false-positive shape from the run2 ecosystem scan (FP-REVIEW-2026-09-05).
-  { name: 'Database URL with Credentials', regex: /[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:@/\s]*:[^@/\s]+@[^/\s]+/ },
+  { name: 'Database URL with Credentials', regex: /[a-zA-Z][a-zA-Z0-9+.-]{0,40}:\/\/[^:@/\s]{0,256}:[^@/\s]{1,1024}@[^/\s]/ },
   { name: 'xAI / Grok API Key', regex: /xai-[a-zA-Z0-9]{50,}/ },
   { name: 'Cerebras API Key', regex: /csk-[a-zA-Z0-9]{50,}/ },
   { name: 'Fireworks AI API Key', regex: /fw_[a-zA-Z0-9]{40,}/ },

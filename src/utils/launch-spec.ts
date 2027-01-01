@@ -61,7 +61,7 @@ export function pypiPackage(spec: string): LaunchedPackage | null {
   const direct = /^[A-Za-z0-9][\w.-]*(\[[^\]]*\])?\s*@\s*((git\+|https?:|file:).+)$/.exec(spec);
   const target = direct ? direct[2] : spec;
   if (GIT.test(target)) return gitPackage(target);
-  const m = /^([A-Za-z0-9][\w.-]*)\s*(\[[^\]]*\])?\s*(.*)$/.exec(spec);
+  const m = /^([A-Za-z0-9][\w.-]*)\s*(\[[^\]]*\]\s*)?(.*)$/.exec(spec);
   if (!m || LOCAL.test(spec) || direct || /^[\\/:]/.test(m[3])) return null;
   const rest = m[3].split(';')[0].trim();
   return { ecosystem: 'pypi', name: m[1], version: rest.replace(/^@\s*/, '') || null, spec };

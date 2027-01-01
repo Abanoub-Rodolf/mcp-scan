@@ -41,7 +41,7 @@ const FIXTURE_PATH_REGEX = /(^|[\\/])(tests?|fixtures?|examples?|docs)([\\/]|$)|
  * but with capture groups, since SECRET_PATTERNS only stores a bare regex.
  */
 function extractDbCredentials(value: string): { user: string; password: string; host: string } | null {
-  const match = value.match(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^:@/\s]*):([^@/\s]+)@([^/\s]+)/);
+  const match = value.match(/[a-zA-Z][a-zA-Z0-9+.-]{0,40}:\/\/([^:@/\s]{0,256}):([^@/\s]{1,1024})@([^/\s]+)/);
   if (!match) return null;
   return { user: match[1], password: match[2], host: match[3] };
 }
@@ -108,6 +108,10 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
       }
       return;
     }
+
+    // No format, password or connection string fits in seven characters, and a
+    // long shell line has hundreds of thousands of such words.
+    if (value.length < 8) return;
 
     // Also match against the percent-decoded form so %XX-obfuscated keys
     // are still caught (e.g. sk%5Ftest%5F...).

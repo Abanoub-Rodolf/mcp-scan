@@ -46,14 +46,14 @@ function namedValues(words: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const parts = words[i].split(/[=]/);
-    for (let p = 0; p + 1 < parts.length; p++) {
-      if (named(parts[p].split(/[?&;]/).pop()!)) out.push(parts.slice(p + 1).join('='));
-    }
+    // The first secret name takes the rest of the word, later ones included.
+    const at = parts.findIndex((part, p) => p + 1 < parts.length && named(part.slice(-200).split(/[?&;]/).pop()!));
+    if (at >= 0) out.push(parts.slice(at + 1).join('='));
     const header = words[i].endsWith(':') && named(words[i].slice(0, -1));
     const flag = words[i].startsWith('-') && !words[i].includes('=') && named(words[i]);
     if (!header && !flag) continue;
-    const at = SCHEME.test(words[i + 1] ?? '') ? i + 2 : i + 1;
-    if (words[at] !== undefined && !words[at].startsWith('-')) out.push(words[at]);
+    const next = SCHEME.test(words[i + 1] ?? '') ? i + 2 : i + 1;
+    if (words[next] !== undefined && !words[next].startsWith('-')) out.push(words[next]);
   }
   return out;
 }

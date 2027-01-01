@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.js';
 const MIN_LEAK_VALUE_LENGTH = 20;
 
 // Regex to detect keys that commonly represent secrets
-const SECRET_KEY_REGEX = /.*(KEY|SECRET|TOKEN|PASSWORD|API_|AUTH_|CREDENTIAL|BEARER|CERT|PEM|PASSPHRASE|SIGNING).*/i;
+const SECRET_KEY_REGEX = /(KEY|SECRET|TOKEN|PASSWORD|API_|AUTH_|CREDENTIAL|BEARER|CERT|PEM|PASSPHRASE|SIGNING)/i;
 
 // Additional .env file variants to check
 const ENV_FILE_NAMES = ['.env', '.env.local', '.env.production', '.env.development', '.env.staging'];

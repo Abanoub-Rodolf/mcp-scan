@@ -11,7 +11,7 @@ const PLACEHOLDER_TOKENS = [
 ];
 
 // ${VAR}, ${input:x}, $VAR, %VAR%, {{ x }} and secret-manager references.
-const REFERENCE = /\$\{[^}]*\}|\$\([^)]*\)|^\$[A-Za-z_]\w*$|^%\w+%$|\{\{.*\}\}|^(op|vault|env|secret|keychain):|^arn:/;
+const REFERENCE = /\$\{[^{}]{0,200}\}|\$\([^()]{0,200}\)|^\$[A-Za-z_]\w*$|^%\w+%$|\{\{[^{}]{0,200}\}\}|^(op|vault|env|secret|keychain):|^arn:/;
 // A password that is only one of these words was written to be replaced.
 const STAND_IN_PASSWORDS = new Set([
   'password', 'passwd', 'pass', 'pwd', 'secret', 'mypassword', 'my_password', 'db_password', 'dbpassword', 'userpassword', 'token',

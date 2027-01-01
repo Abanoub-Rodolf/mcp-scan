@@ -2,6 +2,12 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { CLIENT_VARS, stripClientVars } from '../utils/client-vars.js';
 
+// "open ... close" on one line, found without backtracking over the rest.
+const encloses = (text: string, open: string, close: string) => text.split('\n').some(line => {
+  const at = line.indexOf(open);
+  return at >= 0 && line.indexOf(close, at + open.length) >= 0;
+});
+
 export function scanConfig(server: ResolvedServer): Finding[] {
   const findings: Finding[] = [];
   
@@ -16,9 +22,9 @@ export function scanConfig(server: ResolvedServer): Finding[] {
       // reports as MEDIUM. Simple ${VAR} refs (any case) are allowed.
       const bare = stripClientVars(arg);
       const isSimpleEnvVar = /^\$\{[A-Z0-9_]+\}$/i.test(bare);
-      const hasCommandSubstitution = /\$\(.*\)|`.*`/.test(arg);
+      const hasCommandSubstitution = encloses(arg, '$(', ')') || encloses(arg, '`', '`');
       // Erasing a client var must not erase a command chained after it.
-      const hasComplexExpression = (/\$\{.*\}/.test(bare) && !isSimpleEnvVar)
+      const hasComplexExpression = (encloses(bare, '${', '}') && !isSimpleEnvVar)
         || (bare !== arg && /[;|&\n]/.test(arg));
       
       if (hasCommandSubstitution) {
