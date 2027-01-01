@@ -135,7 +135,9 @@ const argsOf = (server: ResolvedServer) => (Array.isArray(server.args) ? server.
 export function wordsIn(server: ResolvedServer): string[] {
   const command = typeof server.command === 'string' ? server.command : undefined;
   const args = argsOf(server);
-  const values = leaves(server).filter(([key]) => key !== '' && key !== 'name').map(([, value]) => value);
+  // Only the server's own name stays readable; a nested "name" (env.name,
+  // schema.tools[].name) is an ordinary value and must be judged like one.
+  const values = leaves(server).filter(([key, value]) => key !== '' && !(key === 'name' && value === server.name)).map(([, value]) => value);
   return unknownWords([...values, ...launchWords(command, args)], command, args);
 }
 
@@ -217,8 +219,18 @@ function replacer(secrets: string[], partial: string[] = []): (text: string) => 
   // a hostile config with very many goes through one combined search.
   // The combined one looks ahead from every position, so overlaps are seen too.
   const sources = [...small.map(escape), ...loose.filter(w => w.length <= 2000).map(alone)];
-  const searches = (sources.length > 200 ? [`(?=(${sources.join('|')}))`] : sources).map(source => new RegExp(source, 'gi'));
+  const combined = sources.join('|');
+  // A combined pattern past this size is not worth scanning with: hiding
+  // the whole string, as for too many secrets of its own, is safer and
+  // constant in the text length.
+  const oversized = sources.length > 200 && combined.length > 8192;
+  const searches = oversized ? [] : (sources.length > 200 ? [`(?=(${combined}))`] : sources).map(source => new RegExp(source, 'gi'));
+  // Short texts (a server name, a finding line) still get individual
+  // searches, built once; a long text with a huge set is hidden whole
+  // instead of scanning it once per secret.
+  let lazySearches: RegExp[] | null = null;
   return text => {
+    if (oversized && text.length > 1024) return MASK;
     // The text is also read on its own, for a value no config field gave us.
     const own = new Set([...formats(text), ...namedValues(words(text), true)].filter(worthMasking));
     // Too many to replace one by one: hide the whole string.
@@ -229,7 +241,7 @@ function replacer(secrets: string[], partial: string[] = []): (text: string) => 
     for (const secret of [...own, ...huge]) {
       for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + secret.length)) spans.push([at, at + secret.length]);
     }
-    for (const search of searches) for (const m of text.matchAll(search)) spans.push([m.index, m.index + (m[1] ?? m[0]).length]);
+    for (const search of oversized ? (lazySearches ??= sources.map(source => new RegExp(source, 'gi'))) : searches) for (const m of text.matchAll(search)) spans.push([m.index, m.index + (m[1] ?? m[0]).length]);
     if (spans.length === 0) return text;
     spans.sort((x, y) => x[0] - y[0]);
     const parts: string[] = [];

@@ -28,6 +28,7 @@ vi.mock('../../src/utils/json-reporter.js', () => ({
 
 import { runMultiConfigReport } from '../../src/commands/report.js';
 import { logger } from '../../src/utils/logger.js';
+import { printJsonReport } from '../../src/utils/json-reporter.js';
 import { BaselineKeyError } from '../../src/utils/audit-logger.js';
 
 describe('runMultiConfigReport', () => {
@@ -127,6 +128,26 @@ describe('runMultiConfigReport', () => {
       expect.objectContaining({ config: path.join(tmpDir, '.mcp.json') })
     );
   });
+  // Two files whose findings mask to identical text are still two servers:
+  // the dedupe key must include configPath and toolName, not just the
+  // masked findings.
+  it('keeps both servers when masked findings collide across files', async () => {
+    for (const n of ['a.json', 'b.json']) {
+      fs.writeFileSync(path.join(tmpDir, n), JSON.stringify({ mcpServers: { s: { command: 'node', args: ['server.js'] } } }));
+    }
+    const finding = { id: 'shell-injection-risk', severity: 'CRITICAL', description: "Argument contains shell command substitution: '[redacted] [redacted])'" };
+    runScanMock.mockImplementation(async ({ config }: { config: string }) => ({
+      results: [{ serverName: 's', toolName: path.basename(config), configPath: config, findings: [finding], scanDurationMs: 1 }],
+      totalScanned: 1, criticalCount: 1, highCount: 0, mediumCount: 0, lowCount: 0, infoCount: 0, totalDurationMs: 1,
+    }));
+
+    await runMultiConfigReport({ configs: tmpDir, json: true });
+
+    const aggregated = vi.mocked(printJsonReport).mock.calls[0][0] as { results: unknown[]; totalScanned: number };
+    expect(aggregated.results).toHaveLength(2);
+    expect(aggregated.totalScanned).toBe(2);
+  });
+
   // A baseline.key that is not a file fails every scan the same way, so the
   // loop must not turn it into one "Skipping <file>" line per config.
   describe('unusable baseline key', () => {

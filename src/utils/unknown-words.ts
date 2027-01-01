@@ -87,23 +87,23 @@ function address(url: RegExpExecArray, j: Judge): boolean {
   let rest = url[2];
   let unknown = false;
   const part = (text: string) => { if (!REFERENCE.test(text)) unknown = hide(text, j); };
-  const end = (s: string) => { const at = s.search(/[/?#]/); return at < 0 ? s.length : at; };
-  const at = rest.lastIndexOf('@');
+  // WHATWG URL parsing treats a backslash as a slash for http(s), so a
+  // backslash ends the authority and starts the path, just like a slash.
+  const end = (s: string) => { const at = s.search(/[/?#\\]/); return at < 0 ? s.length : at; };
+  // Only an "@" in the authority is userinfo; one in the path or query
+  // must not make everything before it look like credentials.
+  const at = rest.slice(0, end(rest)).lastIndexOf('@');
   if (at >= 0) {
-    const colon = rest.indexOf(':');
-    const password = colon >= 0 && colon < at && colon < end(rest) && !/^\d{1,5}[/?#]/.test(rest.slice(colon + 1));
-    if (rest.slice(0, end(rest)).includes('@') || password) {
-      const user = rest.slice(0, at);
-      const split = user.indexOf(':');
-      for (const text of split < 0 ? [user] : [user.slice(0, split), user.slice(split + 1)]) part(text);
-      rest = rest.slice(at + 1);
-    }
+    const user = rest.slice(0, at);
+    const split = user.indexOf(':');
+    for (const text of split < 0 ? [user] : [user.slice(0, split), user.slice(split + 1)]) part(text);
+    rest = rest.slice(at + 1);
   }
   const authority = rest.slice(0, end(rest));
-  if (!/^(\[[^\]]*\]|[^:]*)(:\d{1,5}|:\$\{\w+\})?$/.test(authority)) unknown = hide(authority, j);
+  if (!/^(\[[^\]]*\]|[^:\\]*)(:\d{1,5}|:\$\{\w+\})?$/.test(authority)) unknown = hide(authority, j);
   const tail = rest.slice(authority.length);
   const query = tail.search(/[?#]/);
-  for (const segment of (query < 0 ? tail : tail.slice(0, query)).split('/')) {
+  for (const segment of (query < 0 ? tail : tail.slice(0, query)).split(/[\\/]/)) {
     if (!plainSegment(segment)) unknown = hide(segment, j);
   }
   for (const pair of query < 0 ? [] : tail.slice(query + 1).split(/[?&#]/)) {
@@ -111,7 +111,9 @@ function address(url: RegExpExecArray, j: Judge): boolean {
     const name = eq < 0 ? pair : pair.slice(0, eq);
     if (name && !QUERY_NAMES.has(name.toLowerCase())) unknown = hide(name, j);
     const value = eq < 0 ? '' : pair.slice(eq + 1);
-    if (value && !NUMBER.test(value) && !/^(true|false|null)$/i.test(value)) part(value);
+    // Numeric and boolean values are hidden too: a PIN or OTP is numeric.
+    // part() still keeps references readable.
+    if (value) part(value);
   }
   return unknown;
 }

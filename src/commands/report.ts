@@ -85,7 +85,9 @@ export async function runMultiConfigReport(options: { configs?: string, html?: s
         const report = await runScan({ silent: true, config: file });
 
         for (const result of report.results) {
-            const key = `${result.serverName}:${JSON.stringify(result.findings)}`;
+            // Masking can make distinct findings byte-identical, so the
+            // file and tool must stay in the key or one server is dropped.
+            const key = `${result.configPath}:${result.toolName}:${result.serverName}:${JSON.stringify(result.findings)}`;
         if (!seenServers.has(key)) {
             seenServers.add(key);
             aggregatedReport.results.push(result);
