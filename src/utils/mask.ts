@@ -5,7 +5,7 @@
 import type { ResolvedServer } from '../types/config.js';
 import type { ScanReport } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
-import { PEM_HEADER, entropyBits, isPlaceholderPassword, isSecretName, keyValuePassword, looksSecret } from './secret-values.js';
+import { PEM_HEADER, entropyBits, isReference, isSecretName, keyValuePassword, looksSecret } from './secret-values.js';
 
 const MASK = '[redacted]';
 const SHORTEST = 4;
@@ -58,8 +58,10 @@ function namedValues(words: string[]): string[] {
   return out;
 }
 
+// Only a bare stand-in word or a reference is left readable: a real key can
+// happen to contain "test123" or "example".
 const worthMasking = (v: string) => v.length >= SHORTEST && !PLAIN.has(v.toLowerCase())
-  && !isPlaceholderPassword(v) && !/^(\.{0,2}|~)\/[A-Za-z._/-]*$/.test(v);
+  && !/^(password|passwd|secret|changeme)$/i.test(v) && !isReference(v) && !/^(\.{0,2}|~)\/[A-Za-z._/-]*$/.test(v);
 
 /** Every credential a config entry holds, wherever it stands. */
 export function secretsIn(server: ResolvedServer): string[] {
@@ -78,6 +80,19 @@ export function secretsIn(server: ResolvedServer): string[] {
   }
   // A whole argument or value under a secret's name, spaces and all.
   args.forEach((a, i) => { if (i > 0 && args[i - 1].startsWith('-') && named(args[i - 1])) found.push(a); });
+  // "--flag=v" keeps its whole value, and so does a field of a JSON argument.
+  for (const text of texts) {
+    const joined = /^(-{0,2}[A-Za-z][\w.-]{0,100})=([\s\S]+)$/.exec(text);
+    if (joined && named(joined[1])) found.push(joined[2]);
+    for (const m of text.matchAll(/"([^"\\]{1,100})"\s{0,20}:\s{0,20}"((?:[^"\\]|\\.)*)"/g)) {
+      if (named(m[1])) found.push(m[2], JSON.stringify(JSON.parse(`"${m[2].replace(/[\x00-\x1f]/g, '')}"`)).slice(1, -1));
+    }
+  }
+  // A whole command line in "command" does not say where its secret ends: take the rest.
+  const line = server.command ?? '';
+  for (const m of line.matchAll(/(?<!\S)(--?[A-Za-z][\w-]{0,60})(?:[ \t]{1,20}|=)/g)) {
+    if (named(m[1])) { found.push(line.slice(m.index + m[0].length).trim()); break; }
+  }
   for (const [key, value] of pairs) if (named(key) || looksSecret(value) && entropyBits(value) > 3.5) found.push(value);
   // No name and no known format: as random as the scanner already reports.
   for (const word of words) {

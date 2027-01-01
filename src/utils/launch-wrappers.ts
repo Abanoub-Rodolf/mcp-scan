@@ -106,13 +106,20 @@ function inner(name: string, args: string[], out: Walk): string[][] {
       if (joined) lines.push(joined[1]);
       else if ((args[i] === '-c' || args[i] === '--call') && args[i + 1] !== undefined) lines.push(args[++i]);
     }
+  } else if (name === 'docker' || name === 'podman') {
+    // A runner named after the image runs inside the container. A word after a
+    // flag is that flag's value, such as a container called "npx".
+    const at = args.findIndex((a, i) => i > 1 && RUNNERS.has(a) && a !== 'docker' && a !== 'podman' && !args[i - 1].startsWith('-'));
+    if (at >= 0) return [args.slice(at)];
   } else if (name === 'pnpm' || name === 'yarn') {
     const at = args.indexOf('exec');
     if (at >= 0) return [args.slice(at + 1).filter(a => a !== '--')];
   } else if (!LAUNCHERS.has(name) && !INERT.has(name)) {
     // sudo, timeout, wsl, volta run: whatever it is, a launcher named later runs.
     const at = args.findIndex(a => LAUNCHERS.has(launcher(a)));
-    const spaced = (at < 0 ? args : args.slice(0, at)).filter(a => /\s/.test(a) && LAUNCHERS.has(launcher(a.trim().split(/\s/, 1)[0])));
+    // PowerShell starts a command line with "&".
+    const spaced = (at < 0 ? args : args.slice(0, at)).map(a => a.replace(/^\s*&\s*/, ''))
+      .filter(a => /\s/.test(a) && LAUNCHERS.has(launcher(a.trim().split(/\s/, 1)[0])));
     lines.push(...spaced);
     if (at >= 0) return [args.slice(at), ...lines.flatMap(l => splitCommandLine(l, true, out.unreadable))];
   }

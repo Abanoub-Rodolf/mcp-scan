@@ -61,7 +61,9 @@ const isKnownPkg = (spec: string) => {
 // npx.cmd on Windows, full paths and case-insensitive filesystems all run
 // the same launcher, so compare the bare lowercase name.
 export function launcher(command: unknown): string {
-  return (typeof command === 'string' ? command : '').split(/[\\/]/).pop()!.replace(/\.(cmd|exe|bat|ps1)$/i, '').toLowerCase();
+  const name = (typeof command === 'string' ? command : '').split(/[\\/]/).pop()!.replace(/\.(cmd|exe|bat|ps1)$/i, '').toLowerCase();
+  // "node .../npm/bin/npx-cli.js" is how some Windows configs start npx.
+  return name === 'npx-cli.js' || name === 'npm-cli.js' ? name.slice(0, 3) : name;
 }
 
 export function npxPackageCandidates(args: unknown, command?: string): string[] {

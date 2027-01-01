@@ -361,10 +361,12 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
 
   report.totalDurationMs = Date.now() - startTime;
 
-  // The baseline hashes the config as written, so it records before masking.
-  if (!statelessCi) logScan(report);
+  // The baseline hashes the config as written, so it records before masking,
+  // with the masked names for its log.
+  const shown = maskReport(report, allServers);
+  if (!statelessCi) logScan(report, shown.results.map(r => r.serverName));
   // Everything shown, written or returned from here on is masked.
-  Object.assign(report, maskReport(report, allServers));
+  Object.assign(report, shown);
   
   if (spinner) {
     spinner.succeed(`Scan complete in ${report.totalDurationMs}ms`);

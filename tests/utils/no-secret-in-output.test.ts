@@ -94,6 +94,9 @@ const OTHER: Record<string, string> = {
   'spaced passphrase': 'correct Horse 9 battery',
   'base64 PEM': Buffer.from(`-----BEGIN PRIVATE KEY-----\n${mix(64)}\n`).toString('base64'),
   'random token': 'aZ3$kP9!qW7@eR5#tY1^uI8*oL2&sD4%fG6',
+  'password with separators': 'Zk4;mQ9,vB2&xW7 pL',
+  'key that looks like a sample': `ghp_test123example${mix(26)}`,
+  'password with a sample word in it': 'My-Example-Passw0rd-77q',
 };
 
 type Entry = Record<string, unknown>;
@@ -111,6 +114,7 @@ const PLACES: Array<[string, (s: string) => [string, Entry]]> = [
   ['package version', s => ['a', { command: 'npx', args: ['--token', 'x', `srv@${s.replace(/\s/g, '')}`, '--api-key', s] }]],
   ['server url', s => ['a', { url: `http://svc:${encodeURIComponent(s)}@mcp.example.org/sse?api_key=${encodeURIComponent(s)}` }]],
   ['header value', s => ['a', { url: 'http://mcp.example.org/sse', headers: { Authorization: `Bearer ${s}` } }]],
+  ['JSON argument', s => ['a', { command: 'node', args: ['server.js', '--config', JSON.stringify({ apiKey: s })] }]],
   ['server name', s => [`srv --token ${s}`, { command: 'node', args: ['server.js', '--token', s] }]],
 ];
 

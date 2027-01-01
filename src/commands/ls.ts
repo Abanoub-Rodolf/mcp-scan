@@ -4,6 +4,7 @@ import os from 'os';
 import { detectTools } from '../config/detector.js';
 import { parseConfig, extractServers } from '../config/parser.js';
 import { logger } from '../utils/logger.js';
+import { ResolvedServer } from '../types/config.js';
 import { maskText, secretsIn } from '../utils/mask.js';
 
 export async function runLs() {
@@ -15,26 +16,29 @@ export async function runLs() {
   });
 
   let totalCount = 0;
+  // A secret of one server may be quoted in another's row, so rows are masked
+  // with what all of them hold.
+  const rows: Array<{ tool: string; server: ResolvedServer }> = [];
 
   for (const tool of tools) {
     if (!tool.exists) continue;
     const config = parseConfig(tool.configPath);
     if (!config) continue;
 
-    const servers = extractServers(tool.name, tool.configPath, config);
-    for (const server of servers) {
-      const commandOrUrl = server.url || server.command || '';
-      const known = secretsIn(server);
-      table.push([
-        tool.name,
-        maskText(server.name, known),
-        maskText(commandOrUrl, known),
-        server.disabled ? 'Disabled' : 'Active',
-        server.args?.length || 0,
-        Object.keys(server.env || {}).length
-      ]);
-      totalCount++;
-    }
+    for (const server of extractServers(tool.name, tool.configPath, config)) rows.push({ tool: tool.name, server });
+  }
+
+  const known = rows.flatMap(r => secretsIn(r.server));
+  for (const { tool, server } of rows) {
+    table.push([
+      tool,
+      maskText(server.name, known),
+      maskText(server.url || server.command || '', known),
+      server.disabled ? 'Disabled' : 'Active',
+      server.args?.length || 0,
+      Object.keys(server.env || {}).length
+    ]);
+    totalCount++;
   }
 
   logger.log(table.toString());

@@ -15,7 +15,8 @@ export function auditDir(): string {
   return process.env.MCP_SCAN_HOME || path.join(os.homedir(), '.mcp-scan');
 }
 
-export function logScan(report: ScanReport) {
+/** `names` are the server names as they may be written: the report itself is not masked yet. */
+export function logScan(report: ScanReport, names?: string[]) {
   try {
     const dir = auditDir();
     const logFile = path.join(dir, 'audit.log');
@@ -50,7 +51,7 @@ export function logScan(report: ScanReport) {
         info: report.infoCount
       },
       clients: [...new Set(report.results.map(r => r.toolName))],
-      servers: report.results.map(r => maskText(r.serverName)),
+      servers: names ?? report.results.map(r => maskText(r.serverName)),
       baselineSigned
     };
 

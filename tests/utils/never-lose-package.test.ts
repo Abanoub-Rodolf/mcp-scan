@@ -141,3 +141,23 @@ describe('launches the parser cannot follow', () => {
     expect(launchedPackages('npx', [`${'npm:'.repeat(50000)}x`]).map(p => p.name)).toEqual(['x']);
   });
 });
+
+describe('launches written in less usual ways are still graded', () => {
+  it.each([
+    ['node', ['C:\\npm\\node_modules\\npm\\bin\\npx-cli.js', '-y', 'srv@latest']],
+    ['node', ['/usr/lib/node_modules/npm/bin/npm-cli.js', 'exec', 'srv@latest']],
+    ['powershell', ['-NoProfile', '-Command', '& npx -y srv@latest']],
+    ['docker', ['run', '-i', '--rm', 'node:22.1.0', 'npx', '-y', 'srv@latest']],
+    ['bash', ['-lc', 'source ~/.nvm/nvm.sh && npx -y srv@latest']],
+    ['busybox', ['sh', '-c', 'npx srv@latest']],
+    ['sh', ['-c', '{ npx srv@latest; }']],
+    ['cmd.exe', ['/d', '/s', '/c', 'npx -y srv@latest']],
+  ])('%s %j', (command, args) => {
+    const pins = scanPinning(server(command, args)).filter(f => f.description.includes("'srv@latest'"));
+    expect(pins.map(f => f.severity)).toEqual(['HIGH']);
+  });
+
+  it('does not read a container name as a launcher', () => {
+    expect(launchedPackages('docker', ['run', '--name', 'npx', 'org/img:1.0.0']).map(p => p.name)).toEqual(['org/img']);
+  });
+});
