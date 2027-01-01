@@ -4,6 +4,7 @@
 import { launcher } from './npm-args.js';
 
 export interface Command { command: string; args: string[] }
+export type Shell = 'posix' | 'cmd' | 'pwsh' | 'field';
 
 export interface Unwrapped {
   commands: Command[];
@@ -31,9 +32,12 @@ export const isRunner = (command: string) => RUNNERS.has(launcher(command));
 /**
  * Splits a shell command line into simple commands, honoring quotes, so an
  * operator or a launcher name inside a quoted string is not read as a launch.
- * cmd.exe has no backslash escapes: there a backslash is a path separator.
+ * Only a POSIX shell has backslash escapes: elsewhere a backslash is a path
+ * separator, and cmd.exe does not quote with "'". "field" is a whole line
+ * written into "command", where "'" inside a word is an apostrophe in a path.
  */
-export function splitCommandLine(line: string, escapes = true, problems?: Set<string>): string[][] {
+export function splitCommandLine(line: string, shell: Shell = 'posix', problems?: Set<string>): string[][] {
+  const escapes = shell === 'posix';
   const commands: string[][] = [];
   let words: string[] = [];
   let word: string | null = null;
@@ -56,7 +60,7 @@ export function splitCommandLine(line: string, escapes = true, problems?: Set<st
       if (c === quote) quote = '';
       else if (escapes && quote === '"' && c === '\\' && '"\\$`'.includes(line[i + 1] ?? '')) word += line[++i];
       else word += c;
-    } else if (c === '"' || (escapes && c === "'")) {
+    } else if (c === '"' || (c === "'" && shell !== 'cmd' && (shell !== 'field' || word === null || word.endsWith('=')))) {
       quote = c;
       word ??= '';
     } else if (escapes && c === '\\') {
@@ -122,9 +126,15 @@ function inner(name: string, args: string[], out: Walk): string[][] {
     const spaced = (at < 0 ? args : args.slice(0, at)).map(a => a.replace(/^\s*&\s*/, ''))
       .filter(a => /\s/.test(a) && LAUNCHERS.has(launcher(a.trim().split(/\s/, 1)[0])));
     lines.push(...spaced);
-    if (at >= 0) return [args.slice(at), ...lines.flatMap(l => splitCommandLine(l, true, out.unreadable))];
+    if (at >= 0) return [args.slice(at), ...lines.flatMap(l => splitCommandLine(l, 'posix', out.unreadable))];
   }
-  return lines.flatMap(l => splitCommandLine(l, true, out.unreadable));
+  return lines.flatMap(l => splitCommandLine(l, 'posix', out.unreadable));
+}
+
+// cmd and PowerShell join the words after their flag back into one line.
+function fromLine(rest: string[], shell: Shell, depth: number, out: Walk): void {
+  const line = rest.length === 1 ? rest[0] : rest.map(a => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '')}"` : a)).join(' ');
+  for (const words of splitCommandLine(line, shell, out.unreadable)) fromWords(words, depth + 1, out);
 }
 
 function unwrap(command: string, args: string[], depth: number, out: Walk): void {
@@ -139,18 +149,18 @@ function unwrap(command: string, args: string[], depth: number, out: Walk): void
   if (SHELLS.has(name)) {
     const flag = args.findIndex(a => /^-[a-z]*c$/i.test(a));
     if (flag >= 0 && args[flag + 1] !== undefined) {
-      for (const words of splitCommandLine(args[flag + 1], true, out.unreadable)) fromWords(words, depth + 1, out);
+      for (const words of splitCommandLine(args[flag + 1], 'posix', out.unreadable)) fromWords(words, depth + 1, out);
       return;
     }
   }
   if (name === 'cmd') {
     const flag = args.findIndex(a => /^\/[ck]$/i.test(a));
-    if (flag >= 0) {
-      const rest = args.slice(flag + 1);
-      const line = rest.length === 1 ? rest[0] : rest.map(a => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '')}"` : a)).join(' ');
-      for (const words of splitCommandLine(line, false, out.unreadable)) fromWords(words, depth + 1, out);
-      return;
-    }
+    if (flag >= 0) return fromLine(args.slice(flag + 1), 'cmd', depth, out);
+  }
+  if (name === 'powershell' || name === 'pwsh') {
+    if (args.some(a => /^-(e|ec|enc|encodedcommand)$/i.test(a))) out.unreadable.add('the command is base64 encoded');
+    const flag = args.findIndex(a => /^-(c|com|command)$/i.test(a));
+    if (flag >= 0) return fromLine(args.slice(flag + 1), 'pwsh', depth, out);
   }
   out.commands.push({ command, args });
   for (const words of inner(name, args, out)) fromWords(words, depth + 1, out);
@@ -166,8 +176,12 @@ export function unwrapLaunch(command: unknown, args: unknown): Unwrapped {
     // A whole command line written into "command". A path with spaces also
     // splits, and then names no launcher.
     if (/\s/.test(command) && !LAUNCHERS.has(launcher(command))) {
-      const [first, ...more] = splitCommandLine(command, false);
-      if (first) for (const words of [...(more.length ? [first, ...more] : [[...first, ...list]])]) fromWords(words, 1, out);
+      const problems = new Set<string>();
+      const lines = splitCommandLine(command, 'field', problems);
+      // The args of the entry follow the last command of the line.
+      lines[lines.length - 1]?.push(...list);
+      if (lines[0] && LAUNCHERS.has(launcher(lines[0][0]))) problems.forEach(p => out.unreadable.add(p));
+      for (const words of lines) fromWords(words, 1, out);
     }
   }
   return { commands: out.commands, unreadable: [...out.unreadable] };

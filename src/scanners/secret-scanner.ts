@@ -253,7 +253,7 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
   const shell = /^(sh|bash|zsh|dash|cmd|env)$/.test(launcher(server.command));
   const words = argsArray.flatMap((a: unknown) => {
     if (typeof a !== 'string') return [];
-    return shell && /\s/.test(a) ? splitCommandLine(a, launcher(server.command) !== 'cmd').flat() : [a];
+    return shell && /\s/.test(a) ? splitCommandLine(a, launcher(server.command) === 'cmd' ? 'cmd' : 'posix').flat() : [a];
   });
   for (let i = 0; i < words.length; i++) {
     const before = findings.length;
