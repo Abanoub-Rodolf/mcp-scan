@@ -27,7 +27,8 @@ function gitPackage(spec: string): LaunchedPackage {
   const path = body.replace(/^[^:]+:\/\/[^/]*/, '');
   const at = path.lastIndexOf('@');
   const pipRef = at >= 0 ? path.slice(at + 1) : null;
-  const npmRef = hash >= 0 && !spec.slice(hash + 1).startsWith('egg=') ? spec.slice(hash + 1) : null;
+  // pip's fragments (#egg=, #subdirectory=) are key=value and never a ref.
+  const npmRef = hash >= 0 && !spec.slice(hash + 1).includes('=') ? spec.slice(hash + 1) : null;
   const name = pipRef ? body.slice(0, body.lastIndexOf('@')) : body;
   return { ecosystem: 'git', name, version: npmRef ?? pipRef, spec };
 }

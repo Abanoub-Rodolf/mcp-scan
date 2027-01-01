@@ -13,6 +13,7 @@ describe('pinning by rule from the version text', () => {
     ['uvx', 'srv==1.2.3'], ['uvx', 'srv@1.2.3'], ['uvx', 'srv===2024.1'], ['uvx', 'srv[cli]==0.4'],
     ['npx', `github:o/r#${SHA}`], ['uvx', `--from=git+https://github.com/o/r@${SHA}`, 'tool'],
     ['npx', '-y', './dist/server.js'],
+    ['uvx', `--from=git+https://github.com/o/r@${SHA}#subdirectory=server`, 'tool'],
   ])('passes %s %s', (command, ...args) => {
     expect(grade(command, ...args)).toEqual([]);
   });
@@ -31,7 +32,7 @@ describe('pinning by rule from the version text', () => {
 
   it.each([
     ['npx', 'srv'], ['bunx', 'srv'], ['yarn', 'dlx', 'srv'], ['uvx', 'srv'], ['pipx', 'run', 'srv'],
-    ['npx', 'srv@next'], ['npx', 'srv@beta'],
+    ['npx', 'srv@next'], ['npx', 'srv@beta'], ['docker', 'run', 'img:${TAG}'], ['uvx', 'srv==${VERSION}'],
   ])('keeps a missing version or dist-tag MEDIUM: %s %s', (command, ...args) => {
     expect(grade(command, ...args)).toEqual(['MEDIUM']);
   });

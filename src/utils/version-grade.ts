@@ -18,6 +18,8 @@ export function pinState(p: LaunchedPackage): PinState {
   const v = p.version;
   if (p.ecosystem === 'git') return v && FULL_COMMIT.test(v) ? 'pinned' : 'floating';
   if (v === null || v === '') return 'missing';
+  // A variable is filled in elsewhere: unknown here, so not graded as a range.
+  if (v.includes('${')) return 'tag';
   if (p.ecosystem === 'oci') return DIGEST.test(v) || !MOVING_IMAGE_TAG.test(v) ? 'pinned' : 'floating';
   if (v === 'latest') return 'floating';
   if (p.ecosystem === 'pypi') {
