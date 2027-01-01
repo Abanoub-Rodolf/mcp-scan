@@ -48,6 +48,11 @@ const SARIF_RULES: Record<string, { short: string, full: string, helpUri?: strin
      full: 'One server references another server, enabling cross-server data movement.',
      helpUri: 'https://thynkq.com/docs/mcp-scan/rules/cross-server-flow'
   },
+  'unreadable-launch': {
+     short: 'Launch could not be read',
+     full: 'Part of the launch line is wrapped too deeply, has an unclosed quote or is held in a variable, so what runs was not checked.',
+     helpUri: 'https://gitlab.com/abanoub.rodolf/mcp-scan#readme'
+  },
   'custom-registry': {
      short: 'Non-default npm registry',
      full: 'Package may be fetched from a registry other than the npm registry (a flag, env var or npm config file sets it), so its name says nothing about the code it runs.',
