@@ -17,7 +17,7 @@ MCP servers run with full access to your filesystem, API keys, and network. mcp-
 npx mcp-scan@latest
 ```
 
-No installation. No sign-up. No telemetry. Your config and secrets stay on your machine. Online scans send package names to npm, OSV.dev and the GitHub API; `--offline` disables that. `--ci` mode writes nothing; other scans keep a local audit log and server baseline under `~/.mcp-scan`.
+No installation. No sign-up. No telemetry. Your config and secrets stay on your machine. Online scans send package names to npm, OSV.dev and the GitHub API; `--offline` disables that. CI mode keeps no log or state under `~/.mcp-scan` (`ci --output` writes the report you name); other scans keep a local audit log and server baseline under `~/.mcp-scan`.
 
 ---
 
@@ -48,7 +48,7 @@ mcp-scan was built after analyzing hundreds of publicly available MCP server con
 | Data Exfiltration | CRITICAL | Tool reads filesystem/DB/clipboard and sends data to a network endpoint |
 | Credential Relay | HIGH | Environment variables or secrets passed to external APIs or processes |
 | Known Malicious Package | CRITICAL | Config references packages on the known-bad list |
-| Exposed Secret | CRITICAL | Keys in known provider formats, private keys, and passwords in connection strings or Basic auth. Other values under a credential name (SECRET, TOKEN, PASSWORD, API_KEY and similar): HIGH. Unnamed high-entropy values: MEDIUM |
+| Exposed Secret | CRITICAL | Keys in known provider formats, private keys, and passwords in connection strings or Basic auth. Other random or mixed values under a credential name (SECRET, TOKEN, PASSWORD, API_KEY and similar): HIGH, as is a plain word of 8 or more letters under a password name. Shorter values, stand-ins and plain words under other names are not graded. Unnamed high-entropy values: MEDIUM |
 | Prompt Injection | HIGH | Instructions embedded in tool names, descriptions, or tool schema fields |
 | Obfuscated Network | HIGH | Server uses base64, hex, or reversed URLs to hide endpoints |
 | Data-in-URL Exfil | HIGH | Potential exfiltration via long strings in URL query parameters |
@@ -57,7 +57,7 @@ mcp-scan was built after analyzing hundreds of publicly available MCP server con
 | Supply Chain Risk | MEDIUM | Low-trust package with no history, stars, or maintainers |
 | PII Exposure | HIGH | Server handles sensitive personal data without proper controls |
 | Outdated Package | CRITICAL | Package has known vulnerabilities in the installed version |
-| Overly Broad Permissions | HIGH | Server is given the host root, a privileged container, the home directory itself, or a system or credential path. Named subfolders such as `~/projects/alpha` are not flagged |
+| Overly Broad Permissions | HIGH | Server is given the host root, a privileged container, the home directory itself, or a system or credential path. One folder under `~` such as `~/projects` is MEDIUM; deeper folders such as `~/projects/alpha` are not flagged |
 | Telemetry Tracking | MEDIUM | Server contacts known analytics or tracking domains |
 | Privacy Gaps | MEDIUM | Missing data retention, deletion, or encryption-at-rest policies |
 | Unverified Source | MEDIUM (unscoped), LOW (scoped) | npm package from an unverified publisher, not published with npm provenance |
@@ -65,7 +65,7 @@ mcp-scan was built after analyzing hundreds of publicly available MCP server con
 | Data Minimization | LOW | Tool requests significantly more data fields than necessary |
 | Missing Transport | HIGH | MCP server communicates over unencrypted transport |
 
-Pinning and name checks read the launch from the config text, including behind `sh -c`, `cmd /c` and `env`. They judge what is written, not what is already installed. CVE, publisher and trust lookups cover npm packages only. Secrets in a format that is not listed, under a name that does not say it is a credential, are not graded above MEDIUM.
+Pinning and name checks read the launch from the config text, including behind `sh -c`, `cmd /c` and `env`. They judge what is written, not what is already installed. CVE, publisher and trust lookups cover npm packages only. Secrets in a format that is not listed, under a name that does not say it is a credential, are not graded above MEDIUM. A launch mcp-scan cannot read in full is reported HIGH (`unreadable-launch`). Credentials found in a config are shown as `[redacted]` in every report; one with no known format, no telling name and little randomness cannot be recognized.
 
 ---
 
