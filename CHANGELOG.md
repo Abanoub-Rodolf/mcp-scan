@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-01
+
 ### Changed
 - One launcher parser reads what a server really runs: npx, npm exec, bunx, pnpm dlx, yarn dlx, uvx, `uv run --with`, pipx run, deno `npm:`/`jsr:`, docker and podman run, also behind `sh -c`, `cmd /c`, `env` and full paths.
 - Pinning is judged from the version text. Ranges (`^`, `~`, `>=`, `1.x`, `1.2`), `@latest`, moving image tags and git refs without a full commit are HIGH; an exact version or image digest passes; a missing version stays MEDIUM. A caret range used to pass.

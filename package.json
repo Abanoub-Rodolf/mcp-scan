@@ -1,6 +1,6 @@
 {
   "name": "mcp-scan",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Open-source security scanner for MCP servers. Audits Claude Desktop, VS Code, Cursor, Windsurf, and 13 more AI tools with 16 scanners for secrets, prompt injection, and supply-chain risks.",
   "type": "module",
   "main": "./dist/lib.js",
