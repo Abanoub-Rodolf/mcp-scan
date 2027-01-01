@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A plain word of 8 or more letters under a password name is HIGH. Dressed-up stand-ins such as `Password123!` pass.
 - A line mcp-scan cannot read in full (very deep wrapping, an unclosed quote, a command held in a variable, an option of `env` or `cmd` it does not know, a package runner inside a shell option) is reported as `unreadable-launch`, HIGH.
 - A scanner that fails on a config is reported HIGH instead of LOW: what it would have found is unknown.
-- Permission rules read paths in one normal form, and a docker `-v` mount is graded by its host folder, also when written as one word.
+- Permission rules read paths in one normal form. For docker and podman only the folders of this machine are graded, in every spelling of `-v` and `--mount`; a path inside the container, an `--env-file` or a container argument is no longer flagged.
 - Only validated package names go online. Versions and ranges are resolved from the registry's answer, never sent.
 
 ### Fixed
