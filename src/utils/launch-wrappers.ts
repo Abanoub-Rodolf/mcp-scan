@@ -180,15 +180,17 @@ function inner(name: string, args: string[], out: Walk): string[][] {
     else if (at >= 0) return [rest];
   } else if (!LAUNCHERS.has(name) && !INERT.has(name)) {
     // sudo, timeout, wsl, volta run: whatever it is, a launcher named later runs.
-    const at = args.findIndex(a => LAUNCHERS.has(launcher(a)));
+    // "su -s /bin/sh" only names the shell for a line that comes later.
+    const at = args.findIndex((a, i) => LAUNCHERS.has(launcher(a)) && !(SHELLS.has(launcher(a)) && /^(-s|--shell)$/.test(args[i - 1] ?? '')));
     // A whole line starts with a launcher, or stands behind a flag that takes
-    // one (su -c, --command=). PowerShell starts a line with "&".
+    // one (su -c, --command=), or chains commands. PowerShell starts a line with "&".
     const spaced = (at < 0 ? args : args.slice(0, at)).flatMap((a, i, all) => {
       const line = a.replace(/^(--?[\w-]+=|-[a-zA-Z](?=[a-z]))?\s*(&\s*)?/, '');
       const told = LINE_FLAG.test(all[i - 1] ?? '') || /^(-c|--(command|cmd|exec|run|call)=)/.test(a);
-      return /\s/.test(line) && (told || LAUNCHERS.has(launcher(line.trim().split(/\s/, 1)[0]))) ? [line] : [];
+      const first = line.trim().split(/\s+/, 8).find(w => !ASSIGNMENT.test(w) && !PREFIXES.has(w)) ?? '';
+      return /\s/.test(line) && (told || /&&|\|\|/.test(line) || LAUNCHERS.has(launcher(first))) ? [line] : [];
     });
-    lines.push(...spaced);
+    for (const line of spaced) lines.push(line);
     if (at >= 0) return [args.slice(at), ...lines.flatMap(l => splitCommandLine(l, 'posix', out.unreadable))];
   }
   return lines.flatMap(l => splitCommandLine(l, 'posix', out.unreadable));
@@ -252,7 +254,7 @@ export function unwrapLaunch(command: unknown, args: unknown): Unwrapped {
       const problems = new Set<string>();
       const lines = splitCommandLine(command, 'field', problems);
       // The args of the entry follow the last command of the line.
-      lines[lines.length - 1]?.push(...list);
+      for (const a of list) lines[lines.length - 1]?.push(a);
       if (lines[0] && LAUNCHERS.has(launcher(lines[0][0]))) problems.forEach(p => out.unreadable.add(p));
       for (const words of lines) fromWords(words, 1, out);
     }

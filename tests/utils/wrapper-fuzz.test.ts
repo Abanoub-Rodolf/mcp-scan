@@ -34,6 +34,8 @@ const WRAPPERS: Array<(words: string[]) => string[]> = [
   w => pick([['su', '-c', quote(w)], ['su', '-c' + quote(w)], ['su', '--command=' + quote(w)], ['script', '-q', '-c', quote(w)]]),
   w => ['docker', 'run', ...some(DOCKER_OPTIONS, 3), IMAGE, ...w],
   w => [pick(['pnpm', 'yarn']), 'exec', ...w],
+  w => ['su', '-s', '/bin/sh', 'mcp', '-c', quote(w)],
+  w => ['ssh', '-i', '/k', 'host', `cd /srv && A=1 ${quote(w)}`],
 ];
 
 const wrapped = (packages: string[][]): string[] => {
@@ -44,7 +46,8 @@ const wrapped = (packages: string[][]): string[] => {
 const shortest = (found: string[][]) => found.map(w => JSON.stringify(w)).sort((a, b) => a.length - b.length).slice(0, 10);
 
 it('follows or reports 20,000 random wrappings of an unpinned package', () => {
-  const packages = [['npx', '-y', 'evil@latest'], ['uvx', 'evil@latest'], ['bunx', 'evil@latest'], ['npm', 'exec', 'evil@latest']];
+  const packages = [['npx', '-y', 'evil@latest'], ['uvx', 'evil@latest'], ['bunx', 'evil@latest'], ['npm', 'exec', 'evil@latest'],
+    ['bunx', '--env-file', '.env', 'evil@latest'], ['uvx', '--env-file', '.env', '--python', '3.12', 'evil@latest'], ['pnpm', '--dir', '/x', 'dlx', 'evil@latest']];
   const silent = Array.from({ length: 20000 }, () => wrapped(packages)).filter(([command, ...args]) =>
     !launchedPackages(command, args).some(p => p.spec === 'evil@latest') && unwrapLaunch(command, args).unreadable.length === 0);
   expect(shortest(silent)).toEqual([]);
@@ -59,11 +62,11 @@ it('reads 20,000 random wrappings of a pinned package without a complaint', () =
   expect(shortest(noisy)).toEqual([]);
 });
 
-const SCHEMES = ['', 'Bot ', 'SSWS ', 'Bearer ', 'Token ', 'Key ', 'Basic ', 'GoogleLogin auth=', 'AWS4-HMAC-SHA256 Credential=', 'token='];
+const SCHEMES = ['', 'Bot ', 'SSWS ', 'Bearer ', 'Token ', 'Key ', 'Basic ', 'GoogleLogin auth=', 'AWS4-HMAC-SHA256 Credential=', 'token=', 'Digest username="bob", response='];
 const PLACES: Array<(h: string) => string[]> = [
   h => ['--header', h], h => ['-H', h], h => ['-H' + h], h => ['--header=' + h],
-  h => ['-c', `curl -H "${h}" https://h.example`], h => ['-c', `curl --header='${h}' https://h.example`],
-  h => [`{"headers":{"${h.replace(/:\s*/, '":"')}"}}`],
+  h => ['-c', `curl -H "${h.replace(/"/g, '\\"')}" https://h.example`], h => ['-c', `curl --header='${h}' https://h.example`],
+  h => [JSON.stringify({ headers: { [h.split(':')[0]]: h.replace(/^[^:]*:\s*/, '') } })],
 ];
 
 it('masks a secret in every header form', () => {
