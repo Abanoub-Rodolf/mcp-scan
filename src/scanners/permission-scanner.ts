@@ -1,38 +1,46 @@
+import path from 'path';
 import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { launcher } from '../utils/npm-args.js';
 import { unwrapCommands } from '../utils/launch-wrappers.js';
+import { splitBundle } from '../utils/launch-runners.js';
 
 const DANGEROUS_PATHS = ['/', '/etc', '/var', '/usr'];
 const SENSITIVE_PATHS = ['.ssh', '.aws', '.gnupg', '.env', '.kube', '.docker', '.npmrc', '.netrc', '.config', 'credentials', 'id_rsa', 'id_ed25519'];
 // /root is itself a home folder, so only it counts, not what is named under it.
 const BROAD_PATHS = ['/Users', '/home'];
 
+// The one spelling every rule compares: no "//", ".", ".." or trailing slash.
+// "~/.." climbs out of the home folder, so it grades as the home folder.
+function clean(written: string): string {
+  const out = path.posix.normalize(written).replace(/(?<=.)\/$/, '');
+  return written.startsWith('~') && !out.startsWith('~') ? '~' : out;
+}
+const isRoot = (source: string) => source !== '' && clean(source) === '/';
+
 // --mount type=bind,source=/,... A named volume or tmpfs is not a host folder.
 const mountsRoot = (spec: string) => {
   const fields = spec.split(',');
-  return !fields.some(f => f === 'type=volume' || f === 'type=tmpfs') && fields.some(f => /^(source|src)=\/$/.test(f));
+  return !fields.some(f => f === 'type=volume' || f === 'type=tmpfs') && fields.some(f => /^(source|src)=/.test(f) && isRoot(f.slice(f.indexOf('=') + 1)));
 };
 
 export function scanPermissions(server: ResolvedServer): Finding[] {
   const findings: Finding[] = [];
 
-  if (!server.args) return findings;
+  const written = server.args ?? [];
 
   // Docker launches (TQ-S-03 ticket 2): a privileged container or a mount of
   // the host root filesystem hands the server the whole machine.
-  for (const { command, args } of unwrapCommands(server.command, server.args)) {
-    if (!['docker', 'podman'].includes(launcher(command))) continue;
+  for (const via of unwrapCommands(server.command, written)) {
+    if (!['docker', 'podman'].includes(launcher(via.command))) continue;
+    const args = via.args.flatMap(splitBundle);
     const reasons: string[] = [];
     if (args.some(a => /^--privileged(=(true|t|1))?$/i.test(a))) reasons.push('--privileged');
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if ((a === '-v' || a === '--volume') && i + 1 < args.length && args[i + 1].split(':')[0] === '/') {
-        reasons.push(`host root mount '${args[i + 1]}'`);
-      } else if (a.startsWith('--volume=') && a.slice('--volume='.length).split(':')[0] === '/') {
-        reasons.push(`host root mount '${a.slice('--volume='.length)}'`);
-      } else if (a.startsWith('-v/') && a.slice(2).split(':')[0] === '/') {
-        reasons.push(`host root mount '${a.slice(2)}'`);
+      const volume = a === '-v' || a === '--volume' ? args[i + 1] : /^(?:--volume=|-v=?(?=\/))([\s\S]*)$/.exec(a)?.[1];
+      if (volume !== undefined && isRoot(volume.split(':')[0])) {
+        reasons.push(`host root mount '${volume}'`);
       } else if (a === '--mount' && mountsRoot(args[i + 1] ?? '')) {
         reasons.push(`host root mount '${args[i + 1]}'`);
       } else if (a.startsWith('--mount=') && mountsRoot(a.slice('--mount='.length))) {
@@ -50,11 +58,12 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
     }
   }
 
-  for (const arg of server.args) {
+  for (const arg of written) {
     if (typeof arg !== 'string') continue;
     // Strip --flag=/path prefixes so '--dir=/etc' is evaluated like '/etc'.
-    const value = arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg;
-    if (!value) continue;
+    const raw = arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg;
+    if (!raw) continue;
+    const value = clean(raw);
 
     if (SENSITIVE_PATHS.some(p => value.includes(p))) {
         findings.push({
@@ -75,7 +84,7 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
         fixRecommendation: `Restrict access to a specific, non-sensitive directory.`,
         fixable: false
       });
-    } else if (value === '~' || value === '~/' || /^~[^/]+$/.test(value)) {
+    } else if (value === '~' || /^~[^/]+$/.test(value)) {
       // TQ-S-03 ticket 3: the bare home directory, unlike a named folder
       // under it. "~" used to prefix-match every "~/..." path at HIGH.
       findings.push({
@@ -97,7 +106,7 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
         });
       }
       // Two or more named segments (~/projects/alpha) is a scoped folder.
-    } else if (value === '/root' || value === '/root/' || BROAD_PATHS.some(p => value.startsWith(p) && value.split('/').length <= 3)) {
+    } else if (value === '/root' || BROAD_PATHS.some(p => value.startsWith(p) && value.split('/').length <= 3)) {
       // A bare home directory (/Users/<user>) or its parent is the whole
       // account, so it grades with the dangerous paths, not below them.
       findings.push({
