@@ -13,7 +13,7 @@ export interface Unwrapped {
   unreadable: string[];
 }
 
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ash', 'ksh', 'fish']);
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ash', 'ksh', 'fish', 'csh', 'tcsh']);
 const RUNNERS = new Set(['npx', 'npm', 'bunx', 'bun', 'pnpm', 'pnpx', 'yarn', 'uvx', 'uv', 'pipx', 'deno', 'docker', 'podman']);
 const LAUNCHERS = new Set([...RUNNERS, ...SHELLS, 'env', 'cmd']);
 const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'then', 'do', 'else']);

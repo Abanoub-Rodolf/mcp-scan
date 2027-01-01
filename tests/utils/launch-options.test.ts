@@ -133,7 +133,7 @@ it.each<[string, string[]]>([
   expect(scanSecrets({ name: 's', toolName: 't', configPath: '/c', command, args: [...args, line] } as ResolvedServer).map(f => f.id)).toContain('exposed-secret');
 });
 
-it.each(['Pass#word', "Pa'ss?word", 'Pa/ss/word', 'P@ss@word', 'Password1'])('the password %s in a database address is masked', (password) => {
+it.each(['Pass#word', "Pa'ss?word", 'Pa/ss/word', 'P@ss@word', 'P@ss/word', 'Pa/s@s/word', 'P?a@s#s/@word', 'Password1'])('the password %s in a database address is masked', (password) => {
   const url = `postgres://u:${password}@db.example.com/x`;
   for (const at of [{ args: ['server.js', url] }, { url }, { headers: { X: url } }, { args: ['-c', `psql '${url}' -c 1`] }]) {
     const out = maskText(JSON.stringify(at), secretsIn({ name: 's', toolName: 't', configPath: '/c', command: 'node', ...at } as never));
@@ -141,6 +141,37 @@ it.each(['Pass#word', "Pa'ss?word", 'Pa/ss/word', 'P@ss@word', 'Password1'])('th
     expect(out).toContain('db.example.com');
   }
 });
-it('a port in an address is not a password', () => {
-  expect(maskText('http://localhost:8080/pkg/@scope/x')).toBe('http://localhost:8080/pkg/@scope/x');
+it('random passwords full of address characters are masked', () => {
+  const signs = "aB3xQz9@/?#:'%&=!$+~^*(";
+  let seed = 7;
+  const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let n = 0; n < 5000; n++) {
+    const password = `p${Array.from({ length: 5 + next(10) }, () => signs[next(signs.length)]).join('')}w7Kq`;
+    const server = { name: 's', toolName: 't', configPath: '/c', url: `https://u:${password}@db.example.com/x` } as ResolvedServer;
+    expect(maskText(server.url!, secretsIn(server)), password).toBe('https://u:[redacted]@db.example.com/x');
+  }
+});
+
+it.each(['http://localhost:8080/pkg/@scope/x', 'http://[::1]:8080/@scope/x', 'https://example.com/a:b@c', 'https://example.com/@scope/x'])('no password in %s', (url) => {
+  expect(maskText(url)).toBe(url);
+});
+
+it.each<[string, string[]]>([
+  ['powershell', ['-NoProfile', '-Command', "$env:DB_PASSWORD='huntertwo'; node server.js"]],
+  ['pwsh', ['-c', "$env:DB_PASSWORD = 'huntertwo'; node server.js"]],
+  ['pwsh', ['-c', "$env:DB_PASSWORD ='huntertwo'; node server.js"]],
+  ['fish', ['-c', 'set -gx DB_PASSWORD huntertwo; node server.js']],
+  ['fish', ['-c', 'set -g -x DB_PASSWORD huntertwo; node server.js']],
+  ['tcsh', ['-c', 'setenv DB_PASSWORD huntertwo; node server.js']],
+  ['cmd', ['/c', 'set DB_PASSWORD=huntertwo&& node server.js']],
+  ['bash', ['-c', 'export DB_PASSWORD=huntertwo; node server.js']],
+])('a password assigned in a %s line is found and masked: %j', (command, args) => {
+  const server = { name: 's', toolName: 't', configPath: '/c', command, args } as ResolvedServer;
+  expect(scanSecrets(server).map(f => f.id)).toContain('exposed-secret');
+  expect(maskText(JSON.stringify(args), secretsIn(server))).not.toContain('huntertwo');
+});
+
+it.each(['$env:API_TOKEN', '$Env:API_TOKEN', '${env:API_TOKEN}', '$API_TOKEN'])('the reference %s is no secret', (ref) => {
+  const args = ['-NoProfile', '-Command', `curl.exe -H "Authorization: Bearer ${ref}" -H "X-Api-Key: ${ref}" https://api.example.com; $env:OTHER_TOKEN = ${ref}`];
+  expect(scanSecrets({ name: 's', toolName: 't', configPath: '/c', command: 'powershell', args } as ResolvedServer).filter(f => f.severity !== 'MEDIUM')).toEqual([]);
 });

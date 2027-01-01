@@ -5,7 +5,7 @@
 import type { ResolvedServer } from '../types/config.js';
 import type { ScanReport } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
-import { PEM_HEADER, entropyBits, isReference, isSecretName, keyValuePassword, looksSecret } from './secret-values.js';
+import { PEM_HEADER, entropyBits, isReference, isSecretName, keyValuePassword, looksSecret, plainAssignments } from './secret-values.js';
 
 const MASK = '[redacted]';
 const SHORTEST = 4;
@@ -33,14 +33,21 @@ function formats(text: string): string[] {
   const pem = PEM_HEADER.exec(text);
   if (pem) out.push(text.slice(pem.index));
   for (const m of text.matchAll(/LS0tLS1CRUdJTi[A-Za-z0-9+/]+={0,2}/g)) out.push(m[0]);
-  for (const m of text.matchAll(/:\/\/([^\s/?#"']*)@/g)) {
+  // Passwords are often written unescaped: "#", "/", "'" and "@" belong to them,
+  // so everything up to the last "@" goes. Hiding too much of an address is fine.
+  for (const m of text.matchAll(/:\/\/([^\s"]+)/g)) {
+    const at = m[1].lastIndexOf('@');
+    if (at < 0 || m[1].startsWith('[')) continue;
+    const host = m[1].split(/[/?#]/, 1)[0];
     const colon = m[1].indexOf(':');
-    if (colon >= 0) out.push(m[1].slice(colon + 1));
-    else if (m[1].length >= 8) out.push(m[1]);
+    if (colon < 0 || colon > at) {
+      if (host.includes('@') && host.lastIndexOf('@') >= 8) out.push(host.slice(0, host.lastIndexOf('@')));
+      continue;
+    }
+    // "://host:8080/a@b" holds a port and "://host/a:b@c" a path, not a password.
+    if (!host.includes('@') && (colon >= host.length || /^\d{1,5}[/?#]/.test(m[1].slice(colon + 1)))) continue;
+    out.push(m[1].slice(colon + 1, at));
   }
-  // Passwords are often written unescaped: "#", "/", "'" and "@" belong to them.
-  // "://host:8080/a@b" holds a port, not a password.
-  for (const m of text.matchAll(/:\/\/[^\s"/:@]{0,256}:(?!\d{1,5}[/?#])((?:[^\s"@]|@(?=[^\s"/@]{0,256}@)){1,256})@/g)) out.push(m[1]);
   for (const m of text.matchAll(/\b(?:Bearer|Basic)\s+([A-Za-z0-9+/._~-]{8,}={0,2})/g)) out.push(m[1]);
   return out;
 }
@@ -127,7 +134,8 @@ export function secretsIn(server: ResolvedServer): string[] {
   const every = [...new Set(all.map(([, value]) => value))];
   const joinedWords = texts.flatMap(words);
 
-  const found = [...every.flatMap(formats), ...namedValues(joinedWords)];
+  const found = [...every.flatMap(formats), ...namedValues(joinedWords),
+    ...namedValues(plainAssignments([server.command ?? '', ...args].flatMap(words)))];
   for (const text of every) {
     // One by one: a call cannot take the half million values a hostile text holds.
     for (const v of namedValues(words(text), true)) found.push(v);

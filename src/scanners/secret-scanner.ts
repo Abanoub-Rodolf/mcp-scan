@@ -6,7 +6,7 @@ import { launcher } from '../utils/npm-args.js';
 import { splitCommandLine, takesLine } from '../utils/launch-wrappers.js';
 import {
   isPlaceholderValue, isPlaceholderPassword, isReference, isSecretName, looksSecret, namedValue,
-  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret, isPlainPassword,
+  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret, isPlainPassword, plainAssignments,
 } from '../utils/secret-values.js';
 
 // Entropy-detection calibration: values at least this long are checked,
@@ -255,7 +255,7 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
   const quoting = launcher(server.command) === 'cmd' ? 'cmd' : 'posix';
   // A whole command line may also stand in "command" itself.
   const line = typeof server.command === 'string' && /\s/.test(server.command) ? splitCommandLine(server.command, 'field').flat() : [];
-  const words = [...line, ...texts.flatMap(a => (shell && /\s/.test(a) ? splitCommandLine(a, quoting).flat() : [a]))];
+  const words = [...line, ...texts.flatMap(a => (shell && /\s/.test(a) ? plainAssignments(splitCommandLine(a, quoting).flat()) : [a]))];
   for (let i = 0; i < words.length; i++) {
     const before = findings.length;
     scanValue(words[i], 'argument');

@@ -10,8 +10,8 @@ const PLACEHOLDER_TOKENS = [
   'my-secret', 'my_secret', 'my-api', 'my_api', 'my-token', 'my_token',
 ];
 
-// ${VAR}, ${input:x}, $VAR, %VAR%, {{ x }} and secret-manager references.
-const REFERENCE = /\$\{[^{}]{0,200}\}|\$\([^()]{0,200}\)|^\$[A-Za-z_]\w*$|^%\w+%$|\{\{[^{}]{0,200}\}\}|^(op|vault|env|secret|keychain):|^arn:/;
+// ${VAR}, ${input:x}, $VAR, $env:VAR, %VAR%, {{ x }} and secret-manager references.
+const REFERENCE = /\$\{[^{}]{0,200}\}|\$\([^()]{0,200}\)|^\$(?:[Ee][Nn][Vv]:)?[A-Za-z_]\w*$|^%\w+%$|\{\{[^{}]{0,200}\}\}|^(op|vault|env|secret|keychain):|^arn:/;
 // A password that is only one of these words was written to be replaced.
 const STAND_IN_PASSWORDS = new Set([
   'password', 'passwd', 'pass', 'pwd', 'secret', 'mypassword', 'my_password', 'db_password', 'dbpassword', 'userpassword', 'token',
@@ -121,6 +121,33 @@ export function querySecret(value: string): string | null {
   const query = /^[a-z][a-z0-9+.-]*:\/\/[^\s?#]*\?([^\s#]+)/i.exec(value)?.[1];
   for (const [key, v] of new URLSearchParams(query ?? '')) if (isSecretName(key) && looksSecret(v)) return key;
   return null;
+}
+
+/**
+ * Shells that assign without NAME=v, brought into that form: PowerShell's
+ * "$env:NAME = v", fish's "set -gx NAME v", csh's "setenv NAME v", "setx NAME v".
+ */
+export function plainAssignments(words: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const env = /^\$env:([A-Za-z_]\w*)(=[\s\S]*)?$/i.exec(words[i]);
+    if (env?.[2] && env[2] !== '=') { out.push(env[1] + env[2]); continue; }
+    if (env) {
+      const value = env[2] ? i + 1 : words[i + 1] === '=' ? i + 2 : words[i + 1]?.startsWith('=') ? i + 1 : -1;
+      if (value > 0 && words[value] !== undefined) { out.push(`${env[1]}=${words[value].replace(/^=/, '')}`); i = value; continue; }
+    }
+    if (/^(set|setenv|setx)$/i.test(words[i])) {
+      let name = i + 1;
+      while (words[name]?.startsWith('-')) name++;
+      if (/^[A-Za-z_]\w*$/.test(words[name] ?? '') && words[name + 1] !== undefined) {
+        out.push(`${words[name]}=${words[name + 1]}`);
+        i = name + 1;
+        continue;
+      }
+    }
+    out.push(words[i]);
+  }
+  return out;
 }
 
 /** The value an argument assigns to a name: --flag=v, NAME=v or "Header: v". */
