@@ -33,7 +33,7 @@ import { repoHint, reportHint, findReportablePackage } from '../utils/repo-hint.
 import { loadCustomRules, evaluateCustomRules } from '../utils/rule-engine.js';
 import { SEVERITY_ORDER, Severity, isSeverity } from '../types/severity.js';
 import { logger } from '../utils/logger.js';
-import { maskReport } from '../utils/mask.js';
+import { maskReport, maskText, secretsIn } from '../utils/mask.js';
 import { ResolvedServer } from '../types/config.js';
 
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
@@ -141,7 +141,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
       }
       seenServers.add(serverKey);
 
-      if (spinner) spinner.text = `Scanning ${server.name} in ${tool.name}...`;
+      if (spinner) spinner.text = `Scanning ${maskText(server.name, secretsIn(server))} in ${tool.name}...`;
 
       // A throwing scanner must not abort the whole scan. Each scanner runs
       // isolated; a failure surfaces as a LOW finding instead of killing the

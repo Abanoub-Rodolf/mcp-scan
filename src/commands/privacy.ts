@@ -1,5 +1,6 @@
 import { detectTools } from '../config/detector.js';
 import { parseConfig, extractServers } from '../config/parser.js';
+import { maskText, secretsIn } from '../utils/mask.js';
 import { scanDataControls } from '../scanners/data-controls-scanner.js';
 import { scanNetworkEgress } from '../scanners/network-egress-scanner.js';
 import { BRAND_COLOR } from '../types/severity.js';
@@ -60,7 +61,7 @@ export async function runPrivacy(options: { format?: string, output?: string, re
           report.summary.totalGaps += gaps;
           
           report.servers.push({
-              name: server.name,
+              name: maskText(server.name, secretsIn(server)),
               tool: tool.name,
               pii,
               retention,

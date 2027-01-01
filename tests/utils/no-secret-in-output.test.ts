@@ -151,7 +151,12 @@ describe('no report carries a credential', () => {
     const terminal = await run(['scan', '--offline', '--verbose', '-c', config, '--sarif', file('out.sarif')]);
     const json = await run(['scan', '--offline', '--json', '-c', config]);
     const ci = await run(['ci', '--offline', '-c', config, '--output', file('ci.json')]);
+    // ls, privacy and audit read the detected configs, not -c.
+    fs.mkdirSync(file('.cursor'));
+    fs.copyFileSync(config, path.join(home, '.cursor', 'mcp.json'));
     const list = await run(['ls']);
+    const privacy = await run(['privacy', '--format', 'json']);
+    const audit = await run(['audit', Object.keys(servers).find(n => n.startsWith('srv --token'))!]);
     const broken = file('broken.json');
     fs.writeFileSync(broken, `{"mcpServers":{"a":{"env":{"API_TOKEN":"${FORMATS['GitHub Token']}" "x"}}}}`);
     const error = await run(['scan', '--offline', '-c', broken]);
@@ -162,6 +167,8 @@ describe('no report carries a credential', () => {
     outputs.ciFile = fs.readFileSync(file('ci.json'), 'utf8') + ci.stderr;
     outputs.error = error.stdout + error.stderr;
     outputs.listing = list.stdout + list.stderr;
+    outputs.privacy = privacy.stdout + privacy.stderr;
+    outputs.audit = audit.stdout + audit.stderr;
     for (const name of ['audit.log', 'fingerprints.json']) {
       if (fs.existsSync(file(name))) outputs[name] = fs.readFileSync(file(name), 'utf8');
     }
@@ -173,9 +180,12 @@ describe('no report carries a credential', () => {
     expect(report.results.length).toBe(Object.keys(servers).length);
     expect(outputs.sarif.length).toBeGreaterThan(1000);
     expect(outputs.error.length).toBeGreaterThan(0);
+    expect(outputs.listing).toContain('[redacted]');
+    expect(outputs.privacy).toContain('[redacted]');
+    expect(outputs.audit).toContain('Audit complete');
   });
 
-  it.each(['terminal', 'json', 'sarif', 'ciFile', 'error', 'listing'])('%s output holds no full value', (name) => {
+  it.each(['terminal', 'json', 'sarif', 'ciFile', 'error', 'listing', 'privacy', 'audit'])('%s output holds no full value', (name) => {
     const leaks = values.flatMap(([where, secret]) => forms(secret).some(f => outputs[name].includes(f)) ? [where] : []);
     expect(leaks).toEqual([]);
   });
