@@ -57,3 +57,7 @@ describe('the last step before output masks again', () => {
   it('SARIF', () => expect(JSON.stringify(generateSarif(raw))).not.toContain(SECRET));
   it('HTML', () => expect(generateHtmlReport(raw)).not.toContain(SECRET));
 });
+
+it('a percent-encoded secret name in a URL', () => {
+  expect(secretsIn(entry({ description: `https://a.example.com/x?api%5Fkey=${SECRET}` }))).toContain(SECRET);
+});

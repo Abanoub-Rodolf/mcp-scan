@@ -51,7 +51,7 @@ function namedValues(words: string[], prose = false): string[] {
   for (let i = 0; i < words.length; i++) {
     const parts = words[i].split(/[=]/);
     // The first secret name takes the rest of the word, later ones included.
-    const at = parts.findIndex((part, p) => p + 1 < parts.length && named(part.slice(-200).split(/[?&;#]/).pop()!));
+    const at = parts.findIndex((part, p) => p + 1 < parts.length && named(part.slice(-200).split(/[?&;#]/).pop()!.replace(/%5f/gi, '_').replace(/%2d/gi, '-')));
     if (at >= 0) out.push(parts.slice(at + 1).join('='));
     const header = words[i].endsWith(':') && named(words[i].slice(0, -1));
     const flag = words[i].startsWith('-') && !words[i].includes('=') && named(words[i]);
