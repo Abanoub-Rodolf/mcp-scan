@@ -52,6 +52,10 @@ const valueLike = (v: string) => v.length >= 8 && (/\d/.test(v) || looksSecret(v
 const HEADER_WORD = /^(?:--?[A-Za-z][\w-]{0,60}=|-[A-Za-z])?([A-Za-z][\w-]{0,100}):(?!\/\/)([\s\S]*)$/;
 const HEADER_TEXT = /^(?:--?[A-Za-z][\w-]{0,60}=|-[A-Za-z])?([A-Za-z][\w-]{0,100}):(?!\/\/)\s*(?:[A-Za-z][\w-]{0,20}\s+)?([\s\S]+)$/;
 
+// The same inside a shell line: everything up to the closing quote, or to the
+// end when none closes, so that no stretch of text is read twice.
+const HEADER_QUOTED = /(["'])(?:--?[A-Za-z][\w-]{0,60}=|-[A-Za-z])?([A-Za-z][\w-]{0,100}):(?!\/\/)\s{0,20}(?:[A-Za-z][\w-]{0,20}\s{1,20})?((?:(?!\1)[^\\]|\\[\s\S])+)(?:\1|\\?$)/g;
+
 // Values filed under a secret's name: --flag v, NAME=v, "Header: v", ?key=v.
 function namedValues(words: string[], prose = false): string[] {
   const out: string[] = [];
@@ -122,7 +126,8 @@ export function secretsIn(server: ResolvedServer): string[] {
 
   const found = [...every.flatMap(formats), ...namedValues(joinedWords)];
   for (const text of every) {
-    found.push(...namedValues(words(text), true));
+    // One by one: a call cannot take the half million values a hostile text holds.
+    for (const v of namedValues(words(text), true)) found.push(v);
     const password = keyValuePassword(text);
     if (password) found.push(password);
   }
@@ -136,6 +141,7 @@ export function secretsIn(server: ResolvedServer): string[] {
     // A whole "Header: scheme v, w" keeps everything behind the first word.
     const header = HEADER_TEXT.exec(text);
     if (header && named(header[1])) found.push(header[2]);
+    for (const m of text.matchAll(HEADER_QUOTED)) if (named(m[2])) found.push(m[3], m[3].replace(/\\(.)/g, '$1'));
     for (const m of text.matchAll(/"([^"\\]{1,100})"\s{0,20}:\s{0,20}"((?:[^"\\]|\\.)*)"/g)) {
       if (!named(m[1])) continue;
       found.push(m[2]);
