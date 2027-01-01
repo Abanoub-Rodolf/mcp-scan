@@ -4,6 +4,7 @@ import os from 'os';
 import { detectTools } from '../config/detector.js';
 import { parseConfig, extractServers } from '../config/parser.js';
 import { logger } from '../utils/logger.js';
+import { maskText, secretsIn } from '../utils/mask.js';
 
 export async function runLs() {
   const tools = await detectTools({ fs, os, process });
@@ -23,10 +24,11 @@ export async function runLs() {
     const servers = extractServers(tool.name, tool.configPath, config);
     for (const server of servers) {
       const commandOrUrl = server.url || server.command || '';
+      const known = secretsIn(server);
       table.push([
         tool.name,
-        server.name,
-        commandOrUrl,
+        maskText(server.name, known),
+        maskText(commandOrUrl, known),
         server.disabled ? 'Disabled' : 'Active',
         server.args?.length || 0,
         Object.keys(server.env || {}).length

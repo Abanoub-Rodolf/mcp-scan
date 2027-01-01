@@ -2,6 +2,7 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding, FindingId } from '../types/scan-result.js';
 import { Severity } from '../types/severity.js';
 import { logger } from '../utils/logger.js';
+import { maskText } from '../utils/mask.js';
 import { fetchWithTimeout } from '../utils/fetch-with-timeout.js';
 import { loadCveSnapshot } from '../utils/cve-snapshot.js';
 import { parsePackageSpec } from '../utils/npm-args.js';
@@ -470,7 +471,7 @@ function scanPackageOffline(packageName: string, versionSpec: string | null): Fi
     if (!warnedOffline.has(msg)) {
       if (warnedOffline.size >= 200) warnedOffline.clear();
       warnedOffline.add(msg);
-      process.stderr.write(`mcp-scan: ${msg}\n`);
+      process.stderr.write(`mcp-scan: ${maskText(msg)}\n`);
     }
   }
   return findings;

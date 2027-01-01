@@ -33,6 +33,8 @@ import { repoHint, reportHint, findReportablePackage } from '../utils/repo-hint.
 import { loadCustomRules, evaluateCustomRules } from '../utils/rule-engine.js';
 import { SEVERITY_ORDER, Severity, isSeverity } from '../types/severity.js';
 import { logger } from '../utils/logger.js';
+import { maskReport } from '../utils/mask.js';
+import { ResolvedServer } from '../types/config.js';
 
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const startTime = Date.now();
@@ -96,6 +98,8 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   };
 
   const seenServers = new Set<string>();
+  // Every entry read, so the finished report can be masked in one place.
+  const allServers: ResolvedServer[] = [];
   
   const minSeverityLevel = (options.severity || policy?.maxSeverity || 'low').toUpperCase() as Severity;
   if (!isSeverity(minSeverityLevel)) {
@@ -111,6 +115,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
 
     const servers = extractServers(tool.name, tool.configPath, config);
     const activeServers = servers.filter(s => !s.disabled);
+    allServers.push(...activeServers);
     
     for (const server of activeServers) {
       const serverStartTime = Date.now();
@@ -355,6 +360,11 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   recalcSeverityCounts(report);
 
   report.totalDurationMs = Date.now() - startTime;
+
+  // The baseline hashes the config as written, so it records before masking.
+  if (!statelessCi) logScan(report);
+  // Everything shown, written or returned from here on is masked.
+  Object.assign(report, maskReport(report, allServers));
   
   if (spinner) {
     spinner.succeed(`Scan complete in ${report.totalDurationMs}ms`);
@@ -376,8 +386,6 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
       }
     }
   }
-
-  if (!statelessCi) logScan(report);
 
   if (options.sarif) {
     writeSarifReport(report, options.sarif);

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { maskText } from './mask.js';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
@@ -49,7 +50,7 @@ export function logScan(report: ScanReport) {
         info: report.infoCount
       },
       clients: [...new Set(report.results.map(r => r.toolName))],
-      servers: report.results.map(r => r.serverName),
+      servers: report.results.map(r => maskText(r.serverName)),
       baselineSigned
     };
 

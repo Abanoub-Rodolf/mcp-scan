@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import { maskText } from './mask.js';
 import { BRAND_COLOR, SEVERITY_COLORS } from '../types/severity.js';
 
 const brandColor = chalk.hex(BRAND_COLOR);
@@ -25,12 +26,12 @@ export const logger = {
   medium: (msg: string) => !logger.isSilent && out(mediumColor('■ MEDIUM:'), msg),
   low: (msg: string) => !logger.isSilent && out(lowColor('• LOW:'), msg),
   pass: (msg: string) => !logger.isSilent && out(passColor.bold('✓ PASS:'), msg),
-  info: (msg: string) => !logger.isSilent && out(brandColor('ℹ INFO:'), msg),
+  info: (msg: string) => !logger.isSilent && out(brandColor('ℹ INFO:'), maskText(msg)),
   fix: (msg: string) => !logger.isSilent && out(dimColor(`  ↳ ${msg}`)),
-  detail: (msg: string) => !logger.isSilent && logger.isVerbose && out(dimColor(`    ${msg}`)),
+  detail: (msg: string) => !logger.isSilent && logger.isVerbose && out(dimColor(`    ${maskText(msg)}`)),
   divider: () => !logger.isSilent && out(dimColor('──────────────────────────────────────────────────')),
-  warn: (msg: string) => !logger.isSilent && out(chalk.yellow.bold('! WARN:'), msg),
-  error: (msg: string) => console.error(chalk.red.bold('✖ ERROR:'), msg),
+  warn: (msg: string) => !logger.isSilent && out(chalk.yellow.bold('! WARN:'), maskText(msg)),
+  error: (msg: string) => console.error(chalk.red.bold('✖ ERROR:'), maskText(msg)),
   log: (msg: string) => !logger.isSilent && out(msg),
   emptyLine: () => !logger.isSilent && out(''),
 };
