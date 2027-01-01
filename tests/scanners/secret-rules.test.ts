@@ -52,6 +52,8 @@ describe('secret rules', () => {
     ['--token=value', { args: [`--token=${r(HEX, 40)}`] }],
     ['docker -e NAME=value', { command: 'docker', args: ['run', '-e', `SERVICE_TOKEN=${r(HEX, 32)}`, 'img'] }],
     ['--header Authorization', { args: ['--header', `Authorization: Bearer ${r(HEX, 40)}`] }],
+    ['a key in a URL query', { url: `https://mcp.acme.io/sse?api_key=${r(HEX, 32)}` }],
+    ['a token in a URL argument', { args: [`https://mcp.acme.io/sse?token=${r(HEX, 32)}`] }],
     ['inside sh -c', { command: 'sh', args: ['-c', `API_KEY=${r(HEX, 32)} npx -y srv@1.0.0`] }],
   ])('flags %s', (_label, entry) => {
     expect(alarm(entry)).toBe(true);
@@ -88,6 +90,15 @@ describe('secret rules', () => {
     ['op reference', { env: { API_KEY: 'op://Private/Acme/credential1' } }],
     ['image digest', { command: 'docker', args: ['run', `img@sha256:${r(HEX, 64)}`] }],
     ['commit pin', { args: ['--from', `git+https://github.com/o/r@${r(HEX, 40)}`, 'tool'] }],
+    ['counting digits', { env: { API_KEY: 'sk-1234567890' } }],
+    ['a my- stand-in', { env: { JWT_SECRET: 'my-secret-key-123' } }],
+    ['a switch before a package', { args: ['--no-auth', 'mcp-server@1.2.3'] }],
+    ['a scoped package after a switch', { args: ['--disable-auth', '@acme/server-x@2.0.0'] }],
+    ['an auth server address', { args: ['--auth-server', 'localhost:3000'] }],
+    ['a token audience', { args: ['--token-audience', 'api.v2.acme.io'] }],
+    ['a secret manager', { env: { SECRET_MANAGER: 'aws-sm-v2' } }],
+    ['a token issuer', { env: { TOKEN_ISSUER: 'issuer.acme.io:443' } }],
+    ['a query without a key', { url: 'https://mcp.acme.io/sse?session_name=9f2c4b7a' }],
     ['package spec', { command: 'npx', args: ['-y', '@acme/auth-server@1.2.3'] }],
   ])('passes %s', (_label, entry) => {
     expect(alarm(entry)).toBe(false);

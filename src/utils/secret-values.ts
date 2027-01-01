@@ -7,6 +7,7 @@ const PLACEHOLDER_TOKENS = [
   'placeholder', 'dummy', 'redacted', 'test123', 'example', 'foobar',
   'insertkeyhere', 'replacewithkey',
   'your_', 'your-', 'yourtoken', 'yourkey', 'yourpassword', '_here', '-here', '...', '…',
+  'my-secret', 'my_secret', 'my-api', 'my_api', 'my-token', 'my_token',
 ];
 
 // ${VAR}, ${input:x}, $VAR, %VAR%, {{ x }} and secret-manager references.
@@ -59,11 +60,13 @@ export const isEmptyPem = (pem: string) => /KEY(?: BLOCK)?-----(\s|\\n)*(\.\.\.|
 
 const SECRET_NAME = /secret|token(?!s|iz)|password|passwd|credential|api_?key|access_?key|private_?key|(^|_)(pass|pat|auth|authorization)($|_)|_pwd($|_)/i;
 // TOKEN_URL, SECRET_NAME and KEY_ID name where a secret lives, not the secret.
-const ABOUT_A_SECRET = /_(url|uri|path|file|dir|name|id|header|endpoint|type|ttl|limit|arn|env|var|prefix|algorithm|expiry|timeout|enabled|mode|method|provider|scopes?|region|host|user|username|store|location)$/i;
+const ABOUT_A_SECRET = /_(url|uri|path|file|dir|name|id|header|endpoint|type|ttl|limit|arn|env|var|prefix|algorithm|expiry|timeout|enabled|mode|method|provider|scopes?|region|host|user|username|store|location|server|issuer|audience|domain|realm|manager|service|policy|port|profile|format|duration|seconds|days|count|size|length|strategy|source|callback)$/i;
+// --no-auth and ENABLE_TOKEN are switches: what follows them is not a secret.
+const SWITCH = /^(no|disable|enable|skip|use|allow|require|requires|with|without|is)_/i;
 
 export function isSecretName(key: string): boolean {
   const name = key.replace(/^-+/, '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_');
-  return SECRET_NAME.test(name) && !ABOUT_A_SECRET.test(name);
+  return SECRET_NAME.test(name) && !ABOUT_A_SECRET.test(name) && !SWITCH.test(name);
 }
 
 export function entropyBits(str: string): number {
@@ -80,11 +83,22 @@ export function entropyBits(str: string): number {
 export function looksSecret(raw: string): boolean {
   const value = raw.replace(/^(Bearer|Token|ApiKey|Basic)\s+/i, '');
   if (value.length < 8 || /\s/.test(value) || isPlaceholderPassword(value)) return false;
+  // Counting digits are typed by hand as a stand-in.
+  if (/^[A-Za-z_-]{0,8}1234567\d*$/.test(value)) return false;
+  // Package specs and host names.
+  if (/^@[^/]+\/|@\d+\.\d/.test(value) || /^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?$|^[\w.-]+:\d{2,5}$/.test(value)) return false;
   // Paths, links, file names, booleans, numbers, env names and plain words.
   if (/^([/~.]|[A-Za-z]:\\)/.test(value) || value.includes('://') || /\.(json|pem|key|txt|env|ya?ml|crt)$/i.test(value)) return false;
   if (/^(true|false|\d+(\.\d+)?)$/i.test(value) || /^[A-Z0-9]*(_[A-Z0-9]+)+$/.test(value) || /^[A-Za-z]+([-_.][A-Za-z]+)*$/.test(value)) return false;
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(c => c.test(value)).length;
   return classes >= 3 || (value.length >= 16 && /\d/.test(value) && entropyBits(value) >= 3);
+}
+
+/** A key or token passed in the query part of a URL. */
+export function querySecret(value: string): string | null {
+  const query = /^[a-z][a-z0-9+.-]*:\/\/[^\s?#]*\?([^\s#]+)/i.exec(value)?.[1];
+  for (const [key, v] of new URLSearchParams(query ?? '')) if (isSecretName(key) && looksSecret(v)) return key;
+  return null;
 }
 
 /** The value an argument assigns to a name: --flag=v, NAME=v or "Header: v". */

@@ -6,7 +6,7 @@ import { launcher } from '../utils/npm-args.js';
 import { splitCommandLine } from '../utils/launch-wrappers.js';
 import {
   isPlaceholderValue, isPlaceholderPassword, isReference, isSecretName, looksSecret, namedValue,
-  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits,
+  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret,
 } from '../utils/secret-values.js';
 
 // Entropy-detection calibration: values at least this long are checked,
@@ -175,6 +175,18 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
         });
         foundPattern = true;
       }
+    }
+
+    const parameter = foundPattern ? null : querySecret(value);
+    if (parameter) {
+      findings.push({
+        id: 'exposed-secret',
+        severity: 'HIGH',
+        description: `Hardcoded '${parameter}' value in the URL query of ${source}.`,
+        fixRecommendation: 'Send the secret in a header read from an environment variable instead.',
+        fixable: true,
+      });
+      foundPattern = true;
     }
 
     // 3. Entropy-based detection (if no pattern matched)
