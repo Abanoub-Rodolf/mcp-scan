@@ -1,6 +1,9 @@
 import { ScanReport } from '../types/scan-result.js';
+import { maskReport } from './mask.js';
 
 export function printJsonReport(report: ScanReport) {
+  // The last step before output masks again.
+  report = maskReport(report);
   console.log(JSON.stringify(report, null, 2));
 }
 

@@ -41,19 +41,23 @@ function formats(text: string): string[] {
 
 const named = (key: string) => key.length <= 100 && isSecretName(key.replace(/^[^A-Za-z-]+/, ''));
 
+const words = (text: string) => text.split(/[\s"'`,;&|<>()]+/).filter(Boolean);
+// In prose "--api-key before starting" names no value.
+const valueLike = (v: string) => v.length >= 8 && (/\d/.test(v) || looksSecret(v));
+
 // Values filed under a secret's name: --flag v, NAME=v, "Header: v", ?key=v.
-function namedValues(words: string[]): string[] {
+function namedValues(words: string[], prose = false): string[] {
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const parts = words[i].split(/[=]/);
     // The first secret name takes the rest of the word, later ones included.
-    const at = parts.findIndex((part, p) => p + 1 < parts.length && named(part.slice(-200).split(/[?&;]/).pop()!));
+    const at = parts.findIndex((part, p) => p + 1 < parts.length && named(part.slice(-200).split(/[?&;#]/).pop()!));
     if (at >= 0) out.push(parts.slice(at + 1).join('='));
     const header = words[i].endsWith(':') && named(words[i].slice(0, -1));
     const flag = words[i].startsWith('-') && !words[i].includes('=') && named(words[i]);
     if (!header && !flag) continue;
     const next = SCHEME.test(words[i + 1] ?? '') ? i + 2 : i + 1;
-    if (words[next] !== undefined && !words[next].startsWith('-')) out.push(words[next]);
+    if (words[next] !== undefined && !words[next].startsWith('-') && (!prose || valueLike(words[next]))) out.push(words[next]);
   }
   return out;
 }
@@ -63,6 +67,30 @@ function namedValues(words: string[]): string[] {
 const worthMasking = (v: string) => v.length >= SHORTEST && !PLAIN.has(v.toLowerCase())
   && !/^(password|passwd|secret|changeme)$/i.test(v) && !isReference(v) && !/^(\.{0,2}|~)\/[A-Za-z._/-]*$/.test(v);
 
+// Fields mcp-scan adds itself, and the words a JSON schema files under any name.
+const OURS = new Set(['toolName', 'configPath']);
+const TYPES = /^(string|number|integer|boolean|object|array)$/;
+
+// Every string in an entry, known field or not, with the key it stands under.
+// Keys are texts too. A list, so no depth of nesting can overflow the stack.
+function leaves(entry: object): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const seen = new Set<object>();
+  const todo: Array<[string, unknown]> = Object.entries(entry).filter(([k]) => !OURS.has(k));
+  while (todo.length > 0) {
+    const [key, value] = todo.pop()!;
+    if (typeof value === 'string' || typeof value === 'number') out.push([key, String(value)]);
+    else if (value && typeof value === 'object' && !seen.has(value)) {
+      seen.add(value);
+      for (const [k, v] of Object.entries(value)) {
+        if (!Array.isArray(value)) out.push(['', k]);
+        todo.push([Array.isArray(value) ? key : k, v]);
+      }
+    }
+  }
+  return out;
+}
+
 /** Every credential a config entry holds, wherever it stands. */
 export function secretsIn(server: ResolvedServer): string[] {
   const args = (Array.isArray(server.args) ? server.args : Object.values(server.args ?? {}))
@@ -71,31 +99,39 @@ export function secretsIn(server: ResolvedServer): string[] {
     .filter((e): e is [string, string] => typeof e[1] === 'string');
   const texts = [server.name, server.type, server.command, server.url, ...args, ...pairs.flat()]
     .filter((t): t is string => typeof t === 'string');
-  const words = texts.flatMap(t => t.split(/[\s"'`,;&|<>()]+/).filter(Boolean));
+  const all = leaves(server);
+  const every = [...new Set(all.map(([, value]) => value))];
+  const joinedWords = texts.flatMap(words);
 
-  const found = [...texts.flatMap(formats), ...namedValues(words)];
-  for (const text of texts) {
+  const found = [...every.flatMap(formats), ...namedValues(joinedWords)];
+  for (const text of every) {
+    found.push(...namedValues(words(text), true));
     const password = keyValuePassword(text);
     if (password) found.push(password);
   }
+  for (const [key, value] of all) if (named(key) && !TYPES.test(value)) found.push(value);
   // A whole argument or value under a secret's name, spaces and all.
   args.forEach((a, i) => { if (i > 0 && args[i - 1].startsWith('-') && named(args[i - 1])) found.push(a); });
   // "--flag=v" keeps its whole value, and so does a field of a JSON argument.
-  for (const text of texts) {
+  for (const text of every) {
     const joined = /^(-{0,2}[A-Za-z][\w.-]{0,100})=([\s\S]+)$/.exec(text);
     if (joined && named(joined[1])) found.push(joined[2]);
     for (const m of text.matchAll(/"([^"\\]{1,100})"\s{0,20}:\s{0,20}"((?:[^"\\]|\\.)*)"/g)) {
-      if (named(m[1])) found.push(m[2], JSON.stringify(JSON.parse(`"${m[2].replace(/[\x00-\x1f]/g, '')}"`)).slice(1, -1));
+      if (!named(m[1])) continue;
+      found.push(m[2]);
+      try {
+        found.push(JSON.stringify(JSON.parse(`"${m[2].replace(/[\x00-\x1f]/g, '')}"`)).slice(1, -1));
+      } catch (_e) { /* a broken escape: the value as written is already on the list */ }
     }
   }
   // A whole command line in "command" does not say where its secret ends: take the rest.
-  const line = server.command ?? '';
+  const line = typeof server.command === 'string' ? server.command : '';
   for (const m of line.matchAll(/(?<!\S)(--?[A-Za-z][\w-]{0,60})(?:[ \t]{1,20}|=)/g)) {
     if (named(m[1])) { found.push(line.slice(m.index + m[0].length).trim()); break; }
   }
   for (const [key, value] of pairs) if (named(key) || looksSecret(value) && entropyBits(value) > 3.5) found.push(value);
   // No name and no known format: as random as the scanner already reports.
-  for (const word of words) {
+  for (const word of every.flatMap(words)) {
     const value = word.slice(word.lastIndexOf('=') + 1);
     if (value.length >= 20 && entropyBits(value) > 4.5) found.push(value);
   }
@@ -109,6 +145,7 @@ function replacer(secrets: string[]): (text: string) => string {
   const forms = new Set<string>();
   for (const s of secrets) {
     forms.add(s);
+    forms.add(JSON.stringify(s).slice(1, -1));
     try { forms.add(encodeURIComponent(s)); forms.add(decodeURIComponent(s)); } catch (_e) { /* not percent-encoded */ }
   }
   const all = [...forms].filter(s => s.length >= SHORTEST).sort((a, b) => b.length - a.length);
@@ -119,7 +156,11 @@ function replacer(secrets: string[]): (text: string) => string {
   return text => {
     let out = text;
     // Formats first: masking a piece of one would stop it being recognized.
-    for (const s of formats(out).filter(worthMasking)) out = out.split(s).join(MASK);
+    // The text is also read on its own, for a value no config field gave us.
+    const own = new Set([...formats(out), ...namedValues(words(out), true)].filter(worthMasking));
+    // Too many to replace one by one: hide the whole string.
+    if (own.size > 200) return MASK;
+    for (const s of own) out = out.split(s).join(MASK);
     for (const s of huge) out = out.split(s).join(MASK);
     return regex ? out.replace(regex, MASK) : out;
   };
@@ -127,13 +168,13 @@ function replacer(secrets: string[]): (text: string) => string {
 
 /** Masks one line of text: a log line, an error, a listing. */
 export const maskText = (text: string, known: string[] = []) =>
-  replacer([...known, ...namedValues(text.split(/[\s"'`,;&|<>()]+/).filter(Boolean)).filter(worthMasking)])(text);
+  replacer([...known, ...namedValues(words(text)).filter(worthMasking)])(text);
 
 /** A parser's complaint without the source text it quotes, which can be half a key. */
 export const parseReason = (message: string) => maskText(message.split('\n')[0].replace(/"[\s\S]*"/, '"..."'));
 
 /** The report as it may be shown or written: no string in it holds a credential. */
-export function maskReport(report: ScanReport, servers: ResolvedServer[]): ScanReport {
+export function maskReport(report: ScanReport, servers: ResolvedServer[] = []): ScanReport {
   const mask = replacer(servers.flatMap(secretsIn));
   const clean = (value: unknown): unknown => {
     if (typeof value === 'string') return mask(value);

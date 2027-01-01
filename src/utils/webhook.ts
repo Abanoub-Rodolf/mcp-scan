@@ -1,5 +1,6 @@
 import { ScanReport } from '../types/scan-result.js';
 import { logger } from './logger.js';
+import { maskReport } from './mask.js';
 import { fetchWithTimeout } from './fetch-with-timeout.js';
 
 async function postJson(url: string, body: unknown): Promise<Response> {
@@ -14,6 +15,7 @@ async function postJson(url: string, body: unknown): Promise<Response> {
  * Sends a summary of the scan report to a Microsoft Teams incoming webhook.
  */
 export async function sendTeamsWebhook(url: string, report: ScanReport) {
+  report = maskReport(report);
   try {
     const totalFindings = report.criticalCount + report.highCount + report.mediumCount + report.lowCount + report.infoCount;
     const isAllClear = totalFindings === 0;
@@ -57,6 +59,7 @@ export async function sendTeamsWebhook(url: string, report: ScanReport) {
  * @param report The scan report.
  */
 export async function sendWebhook(url: string, report: ScanReport) {
+  report = maskReport(report);
   try {
     const response = await postJson(url, report);
 
@@ -76,6 +79,7 @@ export async function sendWebhook(url: string, report: ScanReport) {
  * @param report The scan report.
  */
 export async function sendSlackWebhook(url: string, report: ScanReport) {
+  report = maskReport(report);
   try {
     const totalFindings = report.criticalCount + report.highCount + report.mediumCount + report.lowCount + report.infoCount;
     const isAllClear = totalFindings === 0;

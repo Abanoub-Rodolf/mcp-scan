@@ -1,5 +1,6 @@
 import { ScanReport } from '../types/scan-result.js';
 import { BRAND_COLOR, SEVERITY_COLORS } from '../types/severity.js';
+import { maskReport } from './mask.js';
 
 /**
  * HTML-escapes a value so server-controlled strings (tool descriptions,
@@ -251,6 +252,8 @@ const STYLES = `
 `;
 
 export function generateHtmlReport(report: ScanReport): string {
+  // The last step before output masks again.
+  report = maskReport(report);
   const version = escapeHtml(report.version || 'unknown');
   const timestamp = escapeHtml(new Date().toLocaleString());
 

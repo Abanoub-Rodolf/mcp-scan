@@ -1,6 +1,7 @@
 import { ScanReport } from '../types/scan-result.js';
 import fs from 'fs';
 import path from 'path';
+import { maskReport } from './mask.js';
 
 interface SarifRule {
   id: string;
@@ -376,6 +377,8 @@ const SARIF_RULES: Record<string, { short: string, full: string, helpUri?: strin
 }
 
 export function generateSarif(report: ScanReport) {
+  // The last step before output masks again.
+  report = maskReport(report);
   const sarif = {
     $schema: 'https://schemastore.azurewebsites.net/schemas/json/sarif-2.1.0-rtm.5.json',
     version: '2.1.0',

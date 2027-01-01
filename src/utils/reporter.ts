@@ -7,6 +7,7 @@ import { SEVERITY_ORDER, BRAND_COLOR, SEVERITY_COLORS } from '../types/severity.
 import { countTotalFindings } from './severity-tally.js';
 
 import chalk from 'chalk';
+import { maskReport } from './mask.js';
 
 const homeDir = os.homedir();
 const brand = chalk.hex(BRAND_COLOR);
@@ -66,6 +67,8 @@ function printBanner(version: string): void {
 }
 
 export function printReport(report: ScanReport, options: { ugig?: boolean } = {}) {
+  // The last step before output masks again.
+  report = maskReport(report);
   logger.emptyLine();
 
   printBanner(report.version || 'unknown');
