@@ -14,7 +14,7 @@ describe('a command held in a variable', () => {
     ['$MCP_CMD'], ['${MCP_SERVER_CMD}'], ['%MCP_CMD%'], ['$env:MCP_CMD'], ['${env:MCP_CMD}'], ['!MCP_CMD!'],
     ['${MCP_CMD:-npx}'], ['$MCP_CMD --stdio'], ['cmd', ['/c', '%MCP_CMD%']], ['pwsh', ['-Command', '& $env:MCP_CMD']],
     ['powershell', ['-NoProfile', '-c', '$env:MCP_CMD']], ['env', ['$MCP_CMD']], ['sudo', ['sh', '-c', '$MCP_CMD']],
-    ['docker', ['run', 'img:1', '$MCP_CMD']], ['powershell', ['-EncodedCommand', 'bgBwAHgA']],
+    ['powershell', ['-EncodedCommand', 'bgBwAHgA']],
   ])('%s %j is reported unreadable', (command, args = []) => {
     expect(unwrapLaunch(command, args).unreadable).not.toEqual([]);
   });
@@ -99,5 +99,17 @@ describe('brothers of the same faults', () => {
 
   it('mounting a project folder stays quiet', () => {
     expect(scanPermissions(server('docker', ['run', '-v', '/Users/alice/projects/app:/data', 'img:1.2.3']))).toEqual([]);
+  });
+});
+
+describe('everyday lines that only look like a variable command', () => {
+  it.each<[string, string[]]>([
+    ['powershell', ['-c', "$env:NODE_ENV = 'production'; npx a@1.0.0"]],
+    ['pwsh', ['-Command', '$port=3000; npx a@1.0.0']],
+    ['bash', ['-lc', 'eval "$(fnm env)"; npx a@1.0.0']],
+    ['sh', ['-c', 'eval `ssh-agent -s` && npx a@1.0.0']],
+    ['docker', ['run', '-i', '--rm', 'mcp/filesystem:1.0.0', '${workspaceFolder}']],
+  ])('%s %j stays readable', (command, args) => {
+    expect(unwrapLaunch(command, args).unreadable).toEqual([]);
   });
 });

@@ -100,6 +100,8 @@ function fromWords(words: string[], depth: number, out: Walk): void {
   let i = 0;
   while (i < words.length && (ASSIGNMENT.test(words[i]) || PREFIXES.has(words[i]))) i++;
   if (i >= words.length) return;
+  // PowerShell sets a variable with "$x = y": nothing is launched.
+  if (words[i].startsWith('$') && (words[i].includes('=') || words[i + 1]?.startsWith('='))) return;
   unwrap(words[i], words.slice(i + 1), depth, out);
 }
 
@@ -117,7 +119,8 @@ function inner(name: string, args: string[], out: Walk): string[][] {
     // full paths, variables and tools we have never heard of.
     const inside = dockerCommand(args);
     if (inside?.entrypoint) return [[inside.entrypoint, ...inside.rest]];
-    if (inside?.rest[0] && !inside.rest[0].startsWith('-')) return [inside.rest];
+    // A lone variable there is most often an argument of the image's program.
+    if (inside?.rest[0] && !inside.rest[0].startsWith('-') && !VARIABLE.test(inside.rest[0])) return [inside.rest];
     // "exec", and flags for the image's own entrypoint. A word after a flag
     // is that flag's value, such as a container called "npx".
     const at = args.findIndex((a, i) => i > 1 && LAUNCHERS.has(launcher(a)) && !/^(docker|podman)$/.test(launcher(a)) && !args[i - 1].startsWith('-'));
@@ -156,7 +159,9 @@ function unwrap(command: string, args: string[], depth: number, out: Walk): void
     const flag = args.findIndex(a => /^(-[a-z]*c|--command)$/i.test(a));
     const at = args[flag + 1] === '--' ? flag + 2 : flag + 1;
     // eval joins its words and reads them again.
-    const line = name === 'eval' ? args.join(' ') : flag >= 0 ? args[at] : undefined;
+    // "eval $(fnm env)" sets up the shell from a tool's own output.
+    const joined = args.join(' ');
+    const line = name === 'eval' ? (/^\s*(\$\(|`|\$$)/.test(joined) ? undefined : joined) : flag >= 0 ? args[at] : undefined;
     if (line !== undefined) {
       for (const words of splitCommandLine(line, 'posix', out.unreadable)) fromWords(words, depth + 1, out);
       return;
