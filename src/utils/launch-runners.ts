@@ -99,7 +99,7 @@ const DOCKER_GLOBAL: Flags = {
 const IMAGE = /^(?:docker:\/\/)?[a-z0-9][\w.-]*(?::\d+)?(?:\/[a-z0-9._-]+)*(?::[\w.-]+)?(?:@[a-z0-9]+:[a-fA-F0-9]+)?$/;
 
 // -itv and -itp: booleans first, and the value flag at the end takes the next argument.
-function splitBundle(arg: string): string[] {
+export function splitBundle(arg: string): string[] {
   const m = /^-([itdPq]+)([a-z])$/.exec(arg);
   return m && DOCKER_RUN.value.has(`-${m[2]}`) ? [`-${m[1]}`, `-${m[2]}`] : [arg];
 }
@@ -114,17 +114,37 @@ function image(spec: string): LaunchedPackage {
   return { ecosystem: 'oci', name, version, spec };
 }
 
+// Where "run" or "create" stands, or undefined when the line has neither.
+function runVerb(args: string[]): number | undefined {
+  const sub = positionals(args, DOCKER_GLOBAL).flatMap(p => (p.word === 'container' ? [] : [p]));
+  const run = sub.find(p => p.word === 'run' || p.word === 'create')?.index;
+  if (run !== undefined) return run;
+  // "docker container run" puts the verb one step further.
+  const container = args.indexOf('container');
+  return container >= 0 && (args[container + 1] === 'run' || args[container + 1] === 'create') ? container + 1 : undefined;
+}
+
+const canBeImage = (p: Positional) => couldBePackage(p) && (p.after === null || IMAGE.test(p.word));
+
+/** What runs inside the container: --entrypoint, and the words after the image. */
+export function dockerCommand(argv: string[]): { entrypoint: string | null; rest: string[] } | null {
+  const args = argv.flatMap(splitBundle);
+  const run = runVerb(args);
+  if (run === undefined) return null;
+  const image = positionals(args, DOCKER_RUN, run + 1).find(canBeImage);
+  if (!image) return null;
+  const options = args.slice(run + 1, image.index);
+  const at = options.findIndex(a => a === '--entrypoint' || a.startsWith('--entrypoint='));
+  const entrypoint = at < 0 ? null : options[at] === '--entrypoint' ? options[at + 1] ?? null : options[at].slice('--entrypoint='.length);
+  const rest = args.slice(image.index + 1);
+  return { entrypoint, rest: rest[0] === '--' ? rest.slice(1) : rest };
+}
+
 export function dockerImages(argv: string[]): LaunchedPackage[] {
   const args = argv.flatMap(splitBundle);
-  const sub = positionals(args, DOCKER_GLOBAL).flatMap(p => (p.word === 'container' ? [] : [p]));
-  let run = sub.find(p => p.word === 'run' || p.word === 'create')?.index;
-  // "docker container run" puts the verb one step further.
-  if (run === undefined) {
-    const container = args.indexOf('container');
-    if (container >= 0 && (args[container + 1] === 'run' || args[container + 1] === 'create')) run = container + 1;
-  }
+  const run = runVerb(args);
   if (run === undefined) return [];
   return positionals(args, DOCKER_RUN, run + 1)
-    .filter(p => couldBePackage(p) && !p.word.startsWith('$') && (p.after === null || IMAGE.test(p.word)))
+    .filter(p => canBeImage(p) && !p.word.startsWith('$'))
     .map(p => image(p.word.replace(/^docker:\/\//, '')));
 }

@@ -2,6 +2,7 @@
 // never heard of. These peel those layers so every scanner grades the command
 // that really runs, and record what could not be read.
 import { launcher } from './npm-args.js';
+import { dockerCommand } from './launch-runners.js';
 
 export interface Command { command: string; args: string[] }
 export type Shell = 'posix' | 'cmd' | 'pwsh' | 'field';
@@ -112,9 +113,14 @@ function inner(name: string, args: string[], out: Walk): string[][] {
       else if ((args[i] === '-c' || args[i] === '--call') && args[i + 1] !== undefined) lines.push(args[++i]);
     }
   } else if (name === 'docker' || name === 'podman') {
-    // A runner named after the image runs inside the container. A word after a
-    // flag is that flag's value, such as a container called "npx".
-    const at = args.findIndex((a, i) => i > 1 && RUNNERS.has(a) && a !== 'docker' && a !== 'podman' && !args[i - 1].startsWith('-'));
+    // The container's command is read like any other launch: shells, env,
+    // full paths, variables and tools we have never heard of.
+    const inside = dockerCommand(args);
+    if (inside?.entrypoint) return [[inside.entrypoint, ...inside.rest]];
+    if (inside?.rest[0] && !inside.rest[0].startsWith('-')) return [inside.rest];
+    // "exec", and flags for the image's own entrypoint. A word after a flag
+    // is that flag's value, such as a container called "npx".
+    const at = args.findIndex((a, i) => i > 1 && LAUNCHERS.has(launcher(a)) && !/^(docker|podman)$/.test(launcher(a)) && !args[i - 1].startsWith('-'));
     if (at >= 0) return [args.slice(at)];
   } else if (name === 'pnpm' || name === 'yarn') {
     const at = args.indexOf('exec');
