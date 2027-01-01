@@ -18,6 +18,9 @@ function clean(written: string): string {
 }
 const isRoot = (source: string) => source !== '' && clean(source) === '/';
 
+// -v /host:/inside written as one word, other short flags in front or not.
+const attachedVolume = (arg: string) => /^(?:--volume=|-[itdPq]*v=?(?=[/~]))([\s\S]*)$/.exec(arg)?.[1];
+
 // --mount type=bind,source=/,... A named volume or tmpfs is not a host folder.
 const mountsRoot = (spec: string) => {
   const fields = spec.split(',');
@@ -31,14 +34,14 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
 
   // Docker launches (TQ-S-03 ticket 2): a privileged container or a mount of
   // the host root filesystem hands the server the whole machine.
-  for (const via of unwrapCommands(server.command, written)) {
-    if (!['docker', 'podman'].includes(launcher(via.command))) continue;
+  const containers = unwrapCommands(server.command, written).filter(via => ['docker', 'podman'].includes(launcher(via.command)));
+  for (const via of containers) {
     const args = via.args.flatMap(splitBundle);
     const reasons: string[] = [];
     if (args.some(a => /^--privileged(=(true|t|1))?$/i.test(a))) reasons.push('--privileged');
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      const volume = a === '-v' || a === '--volume' ? args[i + 1] : /^(?:--volume=|-v=?(?=\/))([\s\S]*)$/.exec(a)?.[1];
+      const volume = a === '-v' || a === '--volume' ? args[i + 1] : attachedVolume(a);
       if (volume !== undefined && isRoot(volume.split(':')[0])) {
         reasons.push(`host root mount '${volume}'`);
       } else if (a === '--mount' && mountsRoot(args[i + 1] ?? '')) {
@@ -65,14 +68,16 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
     const mounted = /(?:^|,|^--mount=)(?:source|src)=([^,]*)/.exec(arg)?.[1];
     if (mounted !== undefined && arg.includes(',') && isRoot(mounted)) continue;
     const raw = mounted !== undefined && arg.includes(',') ? mounted
-      : arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg;
+      : attachedVolume(arg) ?? (arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg);
     if (!raw) continue;
     const whole = clean(raw);
     // "host:container[:mode]" is graded by the folder on this machine.
     const source = /^[/~]/.test(raw) ? raw.split(':')[0] : raw;
     const value = source === raw || isRoot(source) ? whole : clean(source);
 
-    if (SENSITIVE_PATHS.some(p => whole.includes(p))) {
+    // Where a folder appears inside a container says nothing about this machine.
+    const graded = containers.length > 0 ? value : whole;
+    if (SENSITIVE_PATHS.some(p => graded.includes(p))) {
         findings.push({
             id: 'excessive-permissions',
             severity: 'HIGH',
