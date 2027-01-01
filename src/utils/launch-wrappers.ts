@@ -18,6 +18,9 @@ const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'then', 'do', 'els
 // They only print or look up the names they are given.
 const INERT = new Set(['echo', 'printf', 'which', 'type', 'grep', 'cat', 'man', 'ls', 'test', '[', 'export', 'set', 'cd', 'mkdir', 'rm', 'pkill', 'killall']);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// A word that is nothing but a variable: $X, ${X:-y}, $env:X, %X%, !X!. A bare
+// "$" is what is left of "$(...)". A path that starts with one is not matched.
+const VARIABLE = /^(\$([A-Za-z_]\w*|env:[A-Za-z_]\w*|\{[^{}]*\})?|%[A-Za-z_][\w()]*%|![A-Za-z_]\w*!)$/;
 // Far past any real config. A line beyond them is reported, never dropped in silence.
 const MAX_DEPTH = 64;
 const MAX_COMMANDS = 256;
@@ -92,8 +95,6 @@ function fromWords(words: string[], depth: number, out: Walk): void {
   let i = 0;
   while (i < words.length && (ASSIGNMENT.test(words[i]) || PREFIXES.has(words[i]))) i++;
   if (i >= words.length) return;
-  // The whole command is a variable or a substitution: what runs is not in the config.
-  if (depth > 0 && /^\$(\{?[A-Za-z_]\w*\}?)?$/.test(words[i])) out.unreadable.add('the command is held in a variable');
   unwrap(words[i], words.slice(i + 1), depth, out);
 }
 
@@ -131,6 +132,8 @@ function unwrap(command: string, args: string[], depth: number, out: Walk): void
     out.unreadable.add(TOO_DEEP);
     return;
   }
+  // Every launch passes here, so what is not in the config is said here.
+  if (VARIABLE.test(command)) out.unreadable.add('the command is held in a variable');
   const name = launcher(command);
   if (name === 'env') return fromWords(envCommand(args), depth + 1, out);
   if (SHELLS.has(name)) {
