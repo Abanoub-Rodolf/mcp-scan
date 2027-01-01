@@ -8,7 +8,7 @@ import path from 'path';
 const MEGABYTE = 1024 * 1024;
 // Each shape once made some check take seconds or minutes.
 const UNITS = ['a', 'a,', 'a.', 'a-', 'A1b2', 'a://', 'a://b:', 'a.a@', 'http://a.', 'eyJ', 'npm:', '$(', '${', '${a', '{{', 'x', '<a',
-  'sk-', 'sk-' + 'a'.repeat(48), 'sk-' + 'a'.repeat(48) + ',', 'sk_live_' + 'a'.repeat(24), 'github_pat_' + 'a'.repeat(82), 'password=', 'password=x;', 'git+', '\n', '\t ', 'a  ', 'curl ', 'nc ', 'python -c ', 'node ', 'call ', '-x v '];
+  'sk-', 'sk-' + 'a'.repeat(48), 'sk-' + 'a'.repeat(48) + ',', 'sk_live_' + 'a'.repeat(24), 'github_pat_' + 'a'.repeat(82), 'password=', 'password=x;', 'git+', '\n', '\t ', 'a  ', 'curl ', 'nc ', 'python -c ', 'node ', 'call ', '-x v ', '"a:', '"a: b \\', "'-HToken: x ", 'a 1-', 'x:/y'];
 const PLACES: Array<[string, (long: string) => object]> = [
   ['an npx argument', long => ({ command: 'npx', args: [long] })],
   ['a uvx requirement', long => ({ command: 'uvx', args: ['--with', long, 'srv'] })],
@@ -27,8 +27,9 @@ describe('a 1 MB value is scanned in seconds, not minutes', () => {
       for (const [place, entry] of PLACES) {
         fs.writeFileSync(config, JSON.stringify({ mcpServers: { s: entry(long) } }));
         const start = performance.now();
-        await runScan({ config, silent: true, offline: true, ci: true });
+        const report = await runScan({ config, silent: true, offline: true, ci: true });
         expect(performance.now() - start, place).toBeLessThan(3000);
+        expect(JSON.stringify(report).includes('scanner-error'), `${place}: a scanner crashed`).toBe(false);
       }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

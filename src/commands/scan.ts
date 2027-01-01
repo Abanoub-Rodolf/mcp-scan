@@ -35,6 +35,7 @@ import { SEVERITY_ORDER, Severity, isSeverity } from '../types/severity.js';
 import { logger } from '../utils/logger.js';
 import { maskReport, maskText, secretsIn } from '../utils/mask.js';
 import { ResolvedServer } from '../types/config.js';
+import { launchedPackages, primaryNpm } from '../utils/launch-spec.js';
 
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const startTime = Date.now();
@@ -152,7 +153,8 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
         } catch (err) {
           return [{
             id: 'scanner-error',
-            severity: 'LOW',
+            // What a failed scanner would have found is unknown, so no gate may pass on it.
+            severity: 'HIGH',
             description: `Scanner ${name} failed on server '${server.name}': ${err instanceof Error ? err.message : String(err)}`,
             fixRecommendation: 'Internal error in mcp-scan. Please report it with the offending config.'
           }];
@@ -190,6 +192,12 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
         const pkgArg = npxPackageArg(server.args, server.command);
         if (pkgArg) packageName = pkgArg;
         candidates = npxRunCandidates(server.args, server.command);
+      } else {
+        allFindings.push(...await runScanner('launch', () => {
+          packageName = primaryNpm(server.command, server.args)?.spec ?? '';
+          candidates = launchedPackages(server.command, server.args).filter(p => p.ecosystem === 'npm').map(p => p.spec);
+          return [];
+        }));
       }
       // Keep the flags that pick where npm installs from, so an alternate
       // candidate is graded against the same registry as the real launch.

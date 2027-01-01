@@ -55,7 +55,7 @@ export function pypiRuns(tool: 'uvx' | 'uv' | 'pipx', args: string[]): string[] 
     const flag = eq > 0 ? a.slice(0, eq) : a;
     const value = () => (eq > 0 ? a.slice(eq + 1) : args[++i]);
     if (flag === '--from' || flag === '--spec') { from = value() ?? null; after = null; }
-    else if (flag === '--with' || flag === '-w') { withs.push(...splitWith(value() ?? '')); after = null; }
+    else if (flag === '--with' || flag === '-w') { for (const w of splitWith(value() ?? '')) withs.push(w); after = null; }
     else if (flags.value.has(flag)) { value(); after = null; }
     else if (a.startsWith('-')) after = pendingFlag(a, flags);
     else if (mode === null && (a === 'run' || (uvTool && a === 'uvx'))) { mode = tool === 'pipx' || uvTool ? 'tool' : 'script'; after = null; }
