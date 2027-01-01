@@ -30,6 +30,28 @@ export function isPlaceholderPassword(password: string): boolean {
     || /^(\*+|x{3,}|\{.*\}|\[.*\])$/i.test(password);
 }
 
+// "Passw0rd!", "MyPassword1!", "your_password_1": a stand-in dressed to satisfy
+// a password rule. Only for a value under a secret's name: in a connection
+// string the host says whether it is real.
+const DRESSED = /^((my|your|db|user|admin|app|test)[_-]?)?(password|passwd|pass|pwd|secret|token|changeme)$/;
+function isDressedStandIn(value: string): boolean {
+  if (value.length > 64) return false;
+  let end = value.length;
+  while (end > 0 && !/[a-z]/i.test(value[end - 1])) end--;
+  return DRESSED.test(value.slice(0, end).toLowerCase().replace(/@/g, 'a').replace(/0/g, 'o').replace(/\$/g, 's'));
+}
+
+// Words that configure how a password is handled, and the defaults of local databases.
+const NOT_A_PASSWORD = new Set(['disabled', 'enabled', 'required', 'optional', 'keychain', 'external', 'anonymous', 'readonly',
+  'interactive', 'automatic', 'passthrough', 'undefined', 'postgres', 'rootroot', 'adminadmin', 'mariadb']);
+
+/** A plain word of 8 or more letters under a password's name is a password. */
+export function isPlainPassword(key: string, value: string): boolean {
+  return /(password|passwd|(^|[_-])(pwd|pass))$/i.test(key) && value.length >= 8
+    && /^[A-Za-z]+([-_.][A-Za-z]+)*$/.test(value) && !/password|passwd|secret/i.test(value)
+    && !NOT_A_PASSWORD.has(value.toLowerCase()) && !isPlaceholderPassword(value);
+}
+
 /** Password of an ADO, libpq or JDBC style "key=value" connection string. */
 export function keyValuePassword(value: string): string | null {
   const field = (names: string) => new RegExp(`(?:^|[;\\s?&])(?:${names})\\s*=\\s*("[^"]*"|'[^']*'|[^;\\s&]+)`, 'i').exec(value);
@@ -82,7 +104,7 @@ export function entropyBits(str: string): number {
  */
 export function looksSecret(raw: string): boolean {
   const value = raw.replace(/^(Bearer|Token|ApiKey|Basic)\s+/i, '');
-  if (value.length < 8 || /\s/.test(value) || isPlaceholderPassword(value)) return false;
+  if (value.length < 8 || /\s/.test(value) || isPlaceholderPassword(value) || isDressedStandIn(value)) return false;
   // Counting digits are typed by hand as a stand-in.
   if (/^[A-Za-z_-]{0,8}1234567\d*$/.test(value)) return false;
   // Package specs and host names.

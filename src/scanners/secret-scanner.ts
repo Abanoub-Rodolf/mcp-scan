@@ -6,7 +6,7 @@ import { launcher } from '../utils/npm-args.js';
 import { splitCommandLine } from '../utils/launch-wrappers.js';
 import {
   isPlaceholderValue, isPlaceholderPassword, isReference, isSecretName, looksSecret, namedValue,
-  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret,
+  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret, isPlainPassword,
 } from '../utils/secret-values.js';
 
 // Entropy-detection calibration: values at least this long are checked,
@@ -214,7 +214,7 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
       }
     }
 
-    if (!foundPattern && key && isSecretName(key) && looksSecret(graded)) {
+    if (!foundPattern && key && isSecretName(key) && (looksSecret(graded) || isPlainPassword(key, graded))) {
       findings.push({
         id: 'exposed-secret',
         severity: 'HIGH',

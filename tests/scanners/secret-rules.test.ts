@@ -104,3 +104,23 @@ describe('secret rules', () => {
     expect(alarm(entry)).toBe(false);
   });
 });
+
+describe('stand-in and plain word passwords', () => {
+  const grade = (env: Record<string, string>) =>
+    scanSecrets({ name: 's', toolName: 't', configPath: '/c.json', command: 'node', args: [], env }).map(f => f.severity);
+
+  it.each(['MyPassword1!', 'Password123!', 'Passw0rd!', 'P@ssw0rd', 'your_password_1', 'Secret123', 'changeme123!'])(
+    'passes the stand-in %s', (value) => {
+      expect(grade({ DB_PASSWORD: value })).toEqual([]);
+    });
+
+  it.each([['PASSWORD', 'sunflower'], ['DB_PASSWORD', 'correct-horse'], ['MYSQL_PWD', 'Bluebird']])(
+    'is HIGH for the plain word under %s', (key, value) => {
+      expect(grade({ [key]: value })).toEqual(['HIGH']);
+    });
+
+  it.each([['PASSWORD_AUTH', 'disabled'], ['PASSWORD', 'keychain'], ['API_TOKEN', 'optional'], ['AUTH_PASSWORD', 'required'], ['DB_PASSWORD', '${DB_PASSWORD}']])(
+    'stays quiet for the setting %s=%s', (key, value) => {
+      expect(grade({ [key]: value }).filter(s => s !== 'MEDIUM')).toEqual([]);
+    });
+});
