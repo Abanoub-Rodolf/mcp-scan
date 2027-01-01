@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Secrets: more provider formats, passwords in connection strings and Basic auth, encrypted and base64 private keys, and values under credential names in env, headers and arguments. Placeholders and references pass.
 - A plain word of 8 or more letters under a password name is HIGH. Dressed-up stand-ins such as `Password123!` pass.
 - A line mcp-scan cannot read in full (very deep wrapping, an unclosed quote, a command held in a variable) is reported as `unreadable-launch`, HIGH.
+- Permission rules read paths in one normal form, and a docker `-v` mount is graded by its host folder.
 - Only validated package names go online. Versions and ranges are resolved from the registry's answer, never sent.
 
 ### Fixed
@@ -21,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A custom registry is reported for pnpm, yarn, bun, bunx and deno launches too.
 - `--privileged=true` and `--mount` of the host root are HIGH.
 - A 1 MB value no longer stalls a scan.
+- The command after a docker image is read like any other launch, and a quoted shell line in `command` is split like the shell would.
 
 ### Lower severity or no longer reported, compared with 2.3.0
 - A folder one level under home written with `~` (`~/Documents`, `~/projects`) is MEDIUM `broad-filesystem-access`; it was HIGH. Deeper ones (`~/projects/alpha`) are no longer flagged. A gate on HIGH stops failing for them.
@@ -31,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - After an unknown npx option, words that follow the package are the server's own arguments and are no longer graded as packages.
 - The official git README config no longer gets a MEDIUM high-entropy note for its example mount.
 - A JWT glued to other letters, and a database URL with a user over 256 or a password over 1024 characters, are no longer named by format.
+- A path that only passes through a risky folder (`/etc/../home/alice/project`) is graded by where it ends, so it is no longer flagged.
 
 ## [2.3.0] - 2026-10-25
 
