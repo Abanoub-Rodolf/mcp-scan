@@ -2,7 +2,7 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding, PackageMetadata } from '../types/scan-result.js';
 import { logger } from '../utils/logger.js';
 import { loadCveSnapshot } from '../utils/cve-snapshot.js';
-import { primaryNpm } from '../utils/launch-spec.js';
+import { primaryNpm, onlineName } from '../utils/launch-spec.js';
 
 interface NpmPackageData {
   'dist-tags'?: { latest?: string };
@@ -49,10 +49,8 @@ export interface SupplyChainResult {
   metadata?: PackageMetadata;
 }
 
-// What the registry is asked about. A bare name or `name@latest` runs the
-// registry's latest, so look up the bare name (scoped names keep their
-// leading @). Any other spec (pin, range, tag) is left as written, as before:
-// it is not what latest resolves to, and the baseline does not track it.
+// A bare name or `name@latest` runs the registry's latest. Any other spec (pin,
+// range, tag) is left as written for the offline snapshot and the baseline.
 function registryName(spec: string): string {
   const at = spec.indexOf('@', 1);
   return at > 0 && spec.slice(at + 1) === 'latest' ? spec.slice(0, at) : spec;
@@ -69,7 +67,9 @@ export async function scanSupplyChain(server: ResolvedServer, offline: boolean =
 
   const lookupName = registryName(packageName);
 
-  if (offline) {
+  // The registry is asked by name alone: a version or range never leaves.
+  const name = onlineName(packageName);
+  if (offline || !name) {
     return scanSupplyChainOffline(packageName, lookupName);
   }
 
@@ -80,7 +80,7 @@ export async function scanSupplyChain(server: ResolvedServer, offline: boolean =
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
 
-    const npmRes = await fetch(`https://registry.npmjs.org/${encodeURIComponent(lookupName)}`, { signal: controller.signal });
+    const npmRes = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, { signal: controller.signal });
     clearTimeout(timeout);
 
     if (!npmRes.ok) {
@@ -91,8 +91,11 @@ export async function scanSupplyChain(server: ResolvedServer, offline: boolean =
     const npmData = await npmRes.json() as NpmPackageData;
     const repoUrl = extractRepoUrl(npmData);
     
-    metadata.version = npmData['dist-tags']?.latest;
-    metadata.versionSource = 'registry';
+    // Only a launch that runs latest records it, so the baseline tracks only those.
+    if (!lookupName.includes('@', 1)) {
+      metadata.version = npmData['dist-tags']?.latest;
+      metadata.versionSource = 'registry';
+    }
     metadata.license = normalizeLicense(npmData.license, npmData.licenses?.[0]);
     // A successful, parsed registry response is authoritative for license
     // presence/absence, regardless of what happens next (no repo URL, dead

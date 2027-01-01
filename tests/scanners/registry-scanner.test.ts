@@ -159,19 +159,19 @@ describe('Registry Scanner', () => {
 
   it('resolves a pinned version instead of latest when the spec is pinned', async () => {
     mockFetch.mockResolvedValueOnce(createMockFetchResponse(true, {
-      version: '1.2.3',
-      dist: { attestations: { provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } },
+      'dist-tags': { latest: '2.0.0' },
+      versions: { '1.2.3': { dist: { attestations: { provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } } }, '2.0.0': {} },
     }));
 
-    await scanRegistry({
+    const findings = await scanRegistry({
       name: 'test', toolName: 't', configPath: 'p', command: 'npx',
       args: ['-y', 'pinned-provenance-pkg@1.2.3']
     }, false);
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      'https://registry.npmjs.org/pinned-provenance-pkg/1.2.3',
-      expect.anything()
-    );
+    // The version in the config never leaves the machine: the name is asked for,
+    // and the pinned version is picked out of the answer.
+    expect(mockFetch.mock.calls.map(c => c[0])).toEqual(['https://registry.npmjs.org/pinned-provenance-pkg']);
+    expect(findings.some(f => f.id === 'provenance-verified')).toBe(true);
   });
 
   it('falls back to unverified-source when no attestation is present', async () => {
@@ -221,44 +221,33 @@ describe('Registry Scanner', () => {
   });
 
   it('does not fall through to latest provenance when a range spec resolves to an older, unattested version', async () => {
-    mockFetch
-      .mockResolvedValueOnce(createMockFetchResponse(true, {
-        'dist-tags': { latest: '2.0.0' },
-        versions: { '1.0.0': {}, '1.5.0': {}, '2.0.0': {} },
-      }))
-      .mockResolvedValueOnce(createMockFetchResponse(true, {
-        version: '1.5.0',
-        dist: {},
-      }));
+    mockFetch.mockResolvedValueOnce(createMockFetchResponse(true, {
+      'dist-tags': { latest: '2.0.0' },
+      versions: { '1.0.0': {}, '1.5.0': {}, '2.0.0': { dist: { attestations: { provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } } } },
+    }));
 
     const findings = await scanRegistry({
       name: 'test', toolName: 't', configPath: 'p', command: 'npx',
       args: ['-y', 'range-spec-pkg@^1.0.0']
     }, false);
 
-    expect(mockFetch).toHaveBeenNthCalledWith(1, 'https://registry.npmjs.org/range-spec-pkg', expect.anything());
-    expect(mockFetch).toHaveBeenNthCalledWith(2, 'https://registry.npmjs.org/range-spec-pkg/1.5.0', expect.anything());
+    expect(mockFetch.mock.calls.map(c => c[0])).toEqual(['https://registry.npmjs.org/range-spec-pkg']);
     expect(findings.some(f => f.id === 'provenance-verified')).toBe(false);
     expect(findings.some(f => f.id === 'unverified-source')).toBe(true);
   });
 
   it('resolves a dist-tag spec through dist-tags rather than defaulting to latest', async () => {
-    mockFetch
-      .mockResolvedValueOnce(createMockFetchResponse(true, {
-        'dist-tags': { latest: '2.0.0', beta: '3.0.0-beta.1' },
-        versions: { '2.0.0': {}, '3.0.0-beta.1': {} },
-      }))
-      .mockResolvedValueOnce(createMockFetchResponse(true, {
-        version: '3.0.0-beta.1',
-        dist: { attestations: { provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } },
-      }));
+    mockFetch.mockResolvedValueOnce(createMockFetchResponse(true, {
+      'dist-tags': { latest: '2.0.0', beta: '3.0.0-beta.1' },
+      versions: { '2.0.0': {}, '3.0.0-beta.1': { dist: { attestations: { provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } } } },
+    }));
 
     const findings = await scanRegistry({
       name: 'test', toolName: 't', configPath: 'p', command: 'npx',
       args: ['-y', 'tag-spec-pkg@beta']
     }, false);
 
-    expect(mockFetch).toHaveBeenNthCalledWith(2, 'https://registry.npmjs.org/tag-spec-pkg/3.0.0-beta.1', expect.anything());
+    expect(mockFetch.mock.calls.map(c => c[0])).toEqual(['https://registry.npmjs.org/tag-spec-pkg']);
     expect(findings.some(f => f.id === 'provenance-verified')).toBe(true);
   });
 

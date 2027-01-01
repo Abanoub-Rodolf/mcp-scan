@@ -3,10 +3,9 @@ import { Finding } from '../types/scan-result.js';
 import { KNOWN_MALICIOUS_PACKAGES } from '../data/known-malicious.js';
 import { OFFICIAL_SERVERS, TRUSTED_COMMUNITY_SERVERS } from '../data/official-servers.js';
 import { parsePackageSpec, resolveEffectiveVersion, NPX_BOOL_OPTS, launcher } from './package-scanner.js';
-import { primaryNpm, launchedPackages, isRunner } from '../utils/launch-spec.js';
+import { primaryNpm, mentionedNames, isRunner, onlineName } from '../utils/launch-spec.js';
 import { fetchWithTimeout } from '../utils/fetch-with-timeout.js';
 import { logger } from '../utils/logger.js';
-import semver from 'semver';
 
 interface NpmVersionDoc {
   dist?: {
@@ -17,7 +16,7 @@ interface NpmVersionDoc {
 
 interface NpmPackument {
   'dist-tags'?: Record<string, string>;
-  versions?: Record<string, unknown>;
+  versions?: Record<string, NpmVersionDoc>;
 }
 
 // A scan run often resolves the same package for several server entries
@@ -47,35 +46,28 @@ function fetchPackument(packageName: string): Promise<NpmPackument | null> {
   });
 }
 
-function fetchVersionDoc(packageName: string, version: string): Promise<NpmVersionDoc | null> {
-  return cached(versionDocCache, `${packageName}@${version}`, async () => {
-    const res = await fetchWithTimeout(
-      `https://registry.npmjs.org/${encodeURIComponent(packageName)}/${encodeURIComponent(version)}`,
-      {},
-      8000
-    );
+function fetchLatestDoc(packageName: string): Promise<NpmVersionDoc | null> {
+  return cached(versionDocCache, packageName, async () => {
+    const res = await fetchWithTimeout(`https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`, {}, 8000);
     if (!res.ok) return null;
     return await res.json() as NpmVersionDoc;
   });
 }
 
 /**
- * Resolves a package spec to the concrete version whose registry doc
- * should be checked for provenance. An exact pin and an unpinned/`latest`
- * spec resolve without a packument fetch; a range or a non-latest
- * dist-tag needs the full packument to resolve against. Returns null
- * when resolution isn't possible - the caller must not fall back to
- * checking latest's provenance in that case.
+ * The registry document whose provenance to check. A pin, range or tag is
+ * resolved inside the packument, so no version text from the config is ever
+ * sent. Returns null when it cannot be resolved - the caller must not fall back
+ * to checking latest's provenance in that case.
  */
-async function resolveVersionForProvenanceCheck(packageName: string, versionSpec: string | null): Promise<string | null> {
-  if (!versionSpec) return 'latest';
-  if (semver.valid(versionSpec)) return versionSpec;
+async function fetchVersionDoc(packageName: string, versionSpec: string | null): Promise<NpmVersionDoc | null> {
+  if (!versionSpec) return fetchLatestDoc(packageName);
 
   const packument = await fetchPackument(packageName);
   if (!packument) return null;
-  const publishedVersions = packument.versions ? Object.keys(packument.versions) : [];
-  const { version } = resolveEffectiveVersion(versionSpec, packument['dist-tags'], publishedVersions);
-  return version;
+  const versions = packument.versions ?? {};
+  const { version } = resolveEffectiveVersion(versionSpec, packument['dist-tags'], Object.keys(versions));
+  return version === null ? null : versions[version] ?? null;
 }
 
 // registry.yarnpkg.com is a CNAME for the npm registry.
@@ -182,9 +174,8 @@ export async function scanRegistry(server: ResolvedServer, offline: boolean = fa
 
   // A command that is no package runner may itself be an installed bin.
   const packageSpec = primary?.spec ?? (isRunner(server.command ?? '') ? '' : server.command ?? '');
-  // Every launched package is checked against the blocklist, not only the one looked up.
-  const malicious = [packageSpec, ...launchedPackages(server.command, server.args).map(p => p.name)]
-    .map(s => parsePackageSpec(s).name)
+  // The blocklist reads every word of the launch, not only what the parser understood.
+  const malicious = [parsePackageSpec(packageSpec).name, ...mentionedNames(server.command, server.args)]
     .find(n => KNOWN_MALICIOUS_PACKAGES.has(n));
 
   // Guard: no package name means nothing to scan
@@ -220,10 +211,9 @@ export async function scanRegistry(server: ResolvedServer, offline: boolean = fa
     const isScoped = packageName.startsWith('@');
 
     let predicateType: string | undefined;
-    if (!offline) {
+    if (!offline && onlineName(packageSpec)) {
       try {
-        const resolvedVersion = await resolveVersionForProvenanceCheck(packageName, versionSpec);
-        const doc = resolvedVersion ? await fetchVersionDoc(packageName, resolvedVersion) : null;
+        const doc = await fetchVersionDoc(packageName, versionSpec);
         const rawPredicateType = doc?.dist?.attestations?.provenance?.predicateType;
         predicateType = typeof rawPredicateType === 'string' && rawPredicateType.length > 0 ? rawPredicateType : undefined;
       } catch (_error) {
