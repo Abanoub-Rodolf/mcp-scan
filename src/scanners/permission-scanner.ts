@@ -63,9 +63,12 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
     // Strip --flag=/path prefixes so '--dir=/etc' is evaluated like '/etc'.
     const raw = arg.startsWith('-') ? (arg.includes('=') ? arg.split('=').pop()! : '') : arg;
     if (!raw) continue;
-    const value = clean(raw);
+    const whole = clean(raw);
+    // "host:container[:mode]" is graded by the folder on this machine.
+    const source = /^[/~]/.test(raw) ? raw.split(':')[0] : raw;
+    const value = source === raw || isRoot(source) ? whole : clean(source);
 
-    if (SENSITIVE_PATHS.some(p => value.includes(p))) {
+    if (SENSITIVE_PATHS.some(p => whole.includes(p))) {
         findings.push({
             id: 'excessive-permissions',
             severity: 'HIGH',
