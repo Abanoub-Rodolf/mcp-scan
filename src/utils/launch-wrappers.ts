@@ -82,16 +82,45 @@ export function splitCommandLine(line: string, shell: Shell = 'posix', problems?
   return commands;
 }
 
-function envCommand(args: string[]): string[] {
-  let i = 0;
-  for (; i < args.length; i++) {
+// Options of env that change nothing about what runs, and those with a value.
+const ENV_PLAIN = /^(-|-[i0v]+|--(ignore-environment|null|debug|list-signal-handling|(block|default|ignore)-signal(=.*)?))$/;
+const ENV_VALUE = /^(-[i0v]*[uC]|--unset|--chdir)$/;
+const ENV_JOINED = /^(-[i0v]*[uC].|--(unset|chdir)=)/;
+
+function envCommand(args: string[], unreadable: Set<string>): string[] {
+  for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '-S' || a === '--split-string') return [...(splitCommandLine(args[i + 1] ?? '')[0] ?? []), ...args.slice(i + 2)];
-    if (a === '-u' || a === '--unset' || a === '-C' || a === '--chdir') i++;
-    else if (a === '--') return args.slice(i + 1);
-    else if (!a.startsWith('-') && !ASSIGNMENT.test(a)) break;
+    // -S holds env's own options and the command in one string, joined or not.
+    const split = /^(?:-[i0v]*S|--split-string(?:=|$))([\s\S]*)$/.exec(a);
+    if (split) {
+      const line = split[1] || (args[++i] ?? '');
+      return envCommand([...splitCommandLine(line, 'posix', unreadable).flat(), ...args.slice(i + 1)], unreadable);
+    }
+    if (a === '--') return args.slice(i + 1);
+    if (ENV_VALUE.test(a)) i++;
+    else if (!a.startsWith('-')) {
+      if (!ASSIGNMENT.test(a)) return args.slice(i);
+    } else if (!ENV_PLAIN.test(a) && !ENV_JOINED.test(a)) unreadable.add('env is given an option mcp-scan does not know');
   }
-  return args.slice(i);
+  return [];
+}
+
+// The line a shell is told to run: with a "c" among its flags it is the first
+// word that is not an option, wherever the flag stands. Without one the shell
+// runs a script file.
+function shellLine(args: string[], unreadable: Set<string>): string | undefined {
+  let told = false;
+  let i = 0;
+  for (; i < args.length && /^[-+]./.test(args[i]); i++) {
+    const a = args[i];
+    if (a === '--') { i++; break; }
+    if (a.startsWith('--command=')) return a.slice(10);
+    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(a) || a === '--command') told = true;
+    else if (/\s/.test(a)) unreadable.add('a shell option holds a whole line');
+    if (/^[-+][a-zA-Z]*[oO]$/.test(a) || a === '--rcfile' || a === '--init-file') i++;
+  }
+  if (told && args[i] === undefined) unreadable.add('a shell is told to run a line that is not there');
+  return told ? args[i] : undefined;
 }
 
 interface Walk { commands: Command[]; unreadable: Set<string> }
@@ -131,14 +160,17 @@ function inner(name: string, args: string[], out: Walk): string[][] {
   } else if (!LAUNCHERS.has(name) && !INERT.has(name)) {
     // sudo, timeout, wsl, volta run: whatever it is, a launcher named later runs.
     const at = args.findIndex(a => LAUNCHERS.has(launcher(a)));
-    // PowerShell starts a command line with "&".
-    const spaced = (at < 0 ? args : args.slice(0, at)).map(a => a.replace(/^\s*&\s*/, ''))
+    // A line may be joined to its flag, and PowerShell starts one with "&".
+    const spaced = (at < 0 ? args : args.slice(0, at)).map(a => a.replace(/^(--?[\w-]+=)?\s*(&\s*)?/, ''))
       .filter(a => /\s/.test(a) && LAUNCHERS.has(launcher(a.trim().split(/\s/, 1)[0])));
     lines.push(...spaced);
     if (at >= 0) return [args.slice(at), ...lines.flatMap(l => splitCommandLine(l, 'posix', out.unreadable))];
   }
   return lines.flatMap(l => splitCommandLine(l, 'posix', out.unreadable));
 }
+
+// PowerShell takes any shortened form of a flag, after "-" or "/".
+const pwshFlag = (a: string, flag: string) => /^[-/]./.test(a) && flag.startsWith(a.slice(1).toLowerCase());
 
 // cmd and PowerShell join the words after their flag back into one line.
 function fromLine(rest: string[], shell: Shell, depth: number, out: Walk): void {
@@ -154,26 +186,27 @@ function unwrap(command: string, args: string[], depth: number, out: Walk): void
   // Every launch passes here, so what is not in the config is said here.
   if (VARIABLE.test(command)) out.unreadable.add('the command is held in a variable');
   const name = launcher(command);
-  if (name === 'env') return fromWords(envCommand(args), depth + 1, out);
+  if (name === 'env') return fromWords(envCommand(args, out.unreadable), depth + 1, out);
   if (SHELLS.has(name) || name === 'eval') {
-    const flag = args.findIndex(a => /^(-[a-z]*c|--command)$/i.test(a));
-    const at = args[flag + 1] === '--' ? flag + 2 : flag + 1;
     // eval joins its words and reads them again.
     // "eval $(fnm env)" sets up the shell from a tool's own output.
     const joined = args.join(' ');
-    const line = name === 'eval' ? (/^\s*(\$\(|`|\$$)/.test(joined) ? undefined : joined) : flag >= 0 ? args[at] : undefined;
+    const line = name === 'eval' ? (/^\s*(\$\(|`|\$$)/.test(joined) ? undefined : joined) : shellLine(args, out.unreadable);
     if (line !== undefined) {
       for (const words of splitCommandLine(line, 'posix', out.unreadable)) fromWords(words, depth + 1, out);
       return;
     }
   }
   if (name === 'cmd') {
-    const flag = args.findIndex(a => /^\/[ck]$/i.test(a));
-    if (flag >= 0) return fromLine(args.slice(flag + 1), 'cmd', depth, out);
+    // The line may follow "/c" without a space; Git Bash doubles the slash.
+    const flag = args.findIndex(a => /^\/{1,2}[ck]/i.test(a));
+    const joined = flag < 0 ? '' : args[flag].replace(/^\/+[ck]/i, '');
+    if (flag >= 0) return fromLine([...(joined ? [joined] : []), ...args.slice(flag + 1)], 'cmd', depth, out);
+    if (args.length > 0) out.unreadable.add('cmd is given options mcp-scan does not know');
   }
   if (name === 'powershell' || name === 'pwsh') {
-    if (args.some(a => /^-(e|ec|enc|encodedcommand)$/i.test(a))) out.unreadable.add('the command is base64 encoded');
-    const flag = args.findIndex(a => /^-(c|com|command)$/i.test(a));
+    if (args.some(a => a === '-ec' || pwshFlag(a, 'encodedcommand'))) out.unreadable.add('the command is base64 encoded');
+    const flag = args.findIndex(a => pwshFlag(a, 'command'));
     if (flag >= 0) return fromLine(args.slice(flag + 1), 'pwsh', depth, out);
   }
   out.commands.push({ command, args });

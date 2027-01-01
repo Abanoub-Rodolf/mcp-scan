@@ -163,12 +163,10 @@ export function extractServers(toolName: string, configPath: string, config: Mcp
     const { args, env, ...rest } = entry;
     const normalized: McpServerEntry = { ...rest };
 
-    if (args !== undefined && !Array.isArray(args)) {
-      normalized.args = Object.values(args)
+    if (args !== undefined && args !== null) {
+      normalized.args = (typeof args === 'string' ? [args] : Object.values(args))
         .filter((a): a is string | number => typeof a === 'string' || typeof a === 'number')
         .map(String);
-    } else if (Array.isArray(args)) {
-      normalized.args = args;
     }
 
     if (env) {

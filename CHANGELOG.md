@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Misspelled names are compared whole, scope included, against the curated list and a snapshot of popular MCP packages (`scripts/update-popular-packages.mjs`). The same base name under an unrelated scope is no longer flagged.
 - Secrets: more provider formats, passwords in connection strings and Basic auth, encrypted and base64 private keys, and values under credential names in env, headers and arguments. Placeholders and references pass.
 - A plain word of 8 or more letters under a password name is HIGH. Dressed-up stand-ins such as `Password123!` pass.
-- A line mcp-scan cannot read in full (very deep wrapping, an unclosed quote, a command held in a variable) is reported as `unreadable-launch`, HIGH.
+- A line mcp-scan cannot read in full (very deep wrapping, an unclosed quote, a command held in a variable, an option of `env`, a shell or `cmd` it does not know) is reported as `unreadable-launch`, HIGH.
 - Permission rules read paths in one normal form, and a docker `-v` mount is graded by its host folder.
 - Only validated package names go online. Versions and ranges are resolved from the registry's answer, never sent.
 

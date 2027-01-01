@@ -5,7 +5,7 @@ const PLACEHOLDER_TOKENS = [
   'changeme', 'change_me', 'change-me', 'changeit', 'changethis',
   'your-api-key', 'your_api_key', 'yourapikey',
   'placeholder', 'dummy', 'redacted', 'test123', 'example', 'foobar',
-  'insertkeyhere', 'replacewithkey',
+  'insertkeyhere', 'replacewithkey', 'insert_', 'insert-', 'replaceme', 'replace_me', 'replace-me', 'replace_with', 'replace-with', 'change_this', 'change-this',
   'your_', 'your-', 'yourtoken', 'yourkey', 'yourpassword', '_here', '-here', '...', '…',
   'my-secret', 'my_secret', 'my-api', 'my_api', 'my-token', 'my_token',
 ];
