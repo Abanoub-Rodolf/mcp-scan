@@ -48,6 +48,10 @@ const words = (text: string) => text.split(/[\s"'`,;&|<>()]+/).filter(Boolean);
 // In prose "--api-key before starting" names no value.
 const valueLike = (v: string) => v.length >= 8 && (/\d/.test(v) || looksSecret(v));
 
+// "Name: value", alone or glued to its flag as in -HName:v and --header=Name:v.
+const HEADER_WORD = /^(?:--?[A-Za-z][\w-]{0,60}=|-[A-Za-z])?([A-Za-z][\w-]{0,100}):(?!\/\/)([\s\S]*)$/;
+const HEADER_TEXT = /^(?:--?[A-Za-z][\w-]{0,60}=|-[A-Za-z])?([A-Za-z][\w-]{0,100}):(?!\/\/)\s*(?:[A-Za-z][\w-]{0,20}\s+)?([\s\S]+)$/;
+
 // Values filed under a secret's name: --flag v, NAME=v, "Header: v", ?key=v.
 function namedValues(words: string[], prose = false): string[] {
   const out: string[] = [];
@@ -56,9 +60,19 @@ function namedValues(words: string[], prose = false): string[] {
     // The first secret name takes the rest of the word, later ones included.
     const at = parts.findIndex((part, p) => p + 1 < parts.length && named(part.slice(-200).split(/[?&;#]/).pop()!.replace(/%5f/gi, '_').replace(/%2d/gi, '-')));
     if (at >= 0) out.push(parts.slice(at + 1).join('='));
-    const header = words[i].endsWith(':') && named(words[i].slice(0, -1));
+    // "Authorization: Bot v": any one word may name the scheme, so both go.
+    const header = HEADER_WORD.exec(words[i]);
+    if (header && named(header[1])) {
+      const after = [...(header[2] ? [header[2]] : []), ...words.slice(i + 1, i + 3)];
+      const value = after.slice(0, /^[A-Za-z]{1,12}$/.test(after[0] ?? '') ? 2 : 1);
+      for (const v of value) {
+        if (v.startsWith('-') || v.includes('://')) break;
+        if (!SCHEME.test(v) && (!prose || valueLike(v))) out.push(v);
+      }
+      continue;
+    }
     const flag = words[i].startsWith('-') && !words[i].includes('=') && named(words[i]);
-    if (!header && !flag) continue;
+    if (!flag) continue;
     const next = SCHEME.test(words[i + 1] ?? '') ? i + 2 : i + 1;
     if (words[next] !== undefined && !words[next].startsWith('-') && (!prose || valueLike(words[next]))) out.push(words[next]);
   }
@@ -119,6 +133,9 @@ export function secretsIn(server: ResolvedServer): string[] {
   for (const text of every) {
     const joined = /^(-{0,2}[A-Za-z][\w.-]{0,100})=([\s\S]+)$/.exec(text);
     if (joined && named(joined[1])) found.push(joined[2]);
+    // A whole "Header: scheme v, w" keeps everything behind the first word.
+    const header = HEADER_TEXT.exec(text);
+    if (header && named(header[1])) found.push(header[2]);
     for (const m of text.matchAll(/"([^"\\]{1,100})"\s{0,20}:\s{0,20}"((?:[^"\\]|\\.)*)"/g)) {
       if (!named(m[1])) continue;
       found.push(m[2]);
