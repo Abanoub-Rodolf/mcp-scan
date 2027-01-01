@@ -93,3 +93,34 @@ describe('Permission Scanner tilde and home paths (TQ-S-03 ticket 3)', () => {
     expect(findings.some(f => f.severity === 'HIGH')).toBe(true);
   });
 });
+
+describe('docker host access and the root home', () => {
+  const grade = (command: string, args: string[]) =>
+    scanPermissions({ name: 's', toolName: 't', configPath: '/c.json', command, args }).map(f => `${f.severity} ${f.id}`);
+
+  it.each([
+    [['run', '--privileged=true', 'img:1.0.0']],
+    [['run', '--privileged=1', 'img:1.0.0']],
+    [['run', '--mount', 'type=bind,source=/,target=/host', 'img:1.0.0']],
+    [['run', '--mount=type=bind,src=/,dst=/host', 'img:1.0.0']],
+  ])('is HIGH for docker %j', (args) => {
+    expect(grade('docker', args)).toContain('HIGH excessive-permissions');
+  });
+
+  it.each([
+    [['run', '--privileged=false', 'img:1.0.0']],
+    [['run', '--mount', 'type=bind,source=/srv/data,target=/data', 'img:1.0.0']],
+    [['run', '--mount', 'type=volume,source=cache,target=/', 'img:1.0.0']],
+  ])('stays quiet for docker %j', (args) => {
+    expect(grade('docker', args)).toEqual([]);
+  });
+
+  const files = (dir: string) => grade('npx', ['-y', '@modelcontextprotocol/server-filesystem', dir]);
+
+  it('grades /root itself HIGH and a named folder under it like any home folder', () => {
+    expect(files('/root')).toEqual(['HIGH excessive-permissions']);
+    expect(files('/root/')).toEqual(['HIGH excessive-permissions']);
+    expect(files('/root/project')).toEqual([]);
+    expect(files('/home/alice')).toEqual(['HIGH excessive-permissions']);
+  });
+});

@@ -5,7 +5,14 @@ import { unwrapCommands } from '../utils/launch-wrappers.js';
 
 const DANGEROUS_PATHS = ['/', '/etc', '/var', '/usr'];
 const SENSITIVE_PATHS = ['.ssh', '.aws', '.gnupg', '.env', '.kube', '.docker', '.npmrc', '.netrc', '.config', 'credentials', 'id_rsa', 'id_ed25519'];
-const BROAD_PATHS = ['/Users', '/home', '/root'];
+// /root is itself a home folder, so only it counts, not what is named under it.
+const BROAD_PATHS = ['/Users', '/home'];
+
+// --mount type=bind,source=/,... A named volume or tmpfs is not a host folder.
+const mountsRoot = (spec: string) => {
+  const fields = spec.split(',');
+  return !fields.some(f => f === 'type=volume' || f === 'type=tmpfs') && fields.some(f => /^(source|src)=\/$/.test(f));
+};
 
 export function scanPermissions(server: ResolvedServer): Finding[] {
   const findings: Finding[] = [];
@@ -17,7 +24,7 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
   for (const { command, args } of unwrapCommands(server.command, server.args)) {
     if (!['docker', 'podman'].includes(launcher(command))) continue;
     const reasons: string[] = [];
-    if (args.includes('--privileged')) reasons.push('--privileged');
+    if (args.some(a => /^--privileged(=(true|t|1))?$/i.test(a))) reasons.push('--privileged');
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
       if ((a === '-v' || a === '--volume') && i + 1 < args.length && args[i + 1].split(':')[0] === '/') {
@@ -26,6 +33,10 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
         reasons.push(`host root mount '${a.slice('--volume='.length)}'`);
       } else if (a.startsWith('-v/') && a.slice(2).split(':')[0] === '/') {
         reasons.push(`host root mount '${a.slice(2)}'`);
+      } else if (a === '--mount' && mountsRoot(args[i + 1] ?? '')) {
+        reasons.push(`host root mount '${args[i + 1]}'`);
+      } else if (a.startsWith('--mount=') && mountsRoot(a.slice('--mount='.length))) {
+        reasons.push(`host root mount '${a.slice('--mount='.length)}'`);
       }
     }
     if (reasons.length > 0) {
@@ -86,7 +97,7 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
         });
       }
       // Two or more named segments (~/projects/alpha) is a scoped folder.
-    } else if (BROAD_PATHS.some(p => value.startsWith(p) && value.split('/').length <= 3)) {
+    } else if (value === '/root' || value === '/root/' || BROAD_PATHS.some(p => value.startsWith(p) && value.split('/').length <= 3)) {
       // A bare home directory (/Users/<user>) or its parent is the whole
       // account, so it grades with the dangerous paths, not below them.
       findings.push({
