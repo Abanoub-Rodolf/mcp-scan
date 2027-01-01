@@ -5,12 +5,12 @@ import { logger } from '../utils/logger.js';
 import { fetchWithTimeout } from '../utils/fetch-with-timeout.js';
 import { loadCveSnapshot } from '../utils/cve-snapshot.js';
 import { parsePackageSpec } from '../utils/npm-args.js';
-import { primaryNpm, launchedPackages } from '../utils/launch-spec.js';
+import { primaryNpm, launchedPackages, unwrapLaunch, onlineName } from '../utils/launch-spec.js';
 import { pinState } from '../utils/version-grade.js';
 import { parseCvssVector } from 'vuln-vects';
 import semver from 'semver';
 
-export { parsePackageSpec, npxPackageArg, npxPackageCandidates, launcher, validatePackageName, NPX_BOOL_OPTS } from '../utils/npm-args.js';
+export { parsePackageSpec, npxPackageArg, npxPackageCandidates, launcher, validatePackageName, NPX_BOOL_OPTS, npxRunCandidates } from '../utils/npm-args.js';
 
 interface NpmRegistryResponse {
   'dist-tags'?: Record<string, string>;
@@ -95,7 +95,15 @@ function vulnSeverityToFinding(severity: Severity): { id: FindingId; severity: S
  * (study-evidence/README-MEASURE.md).
  */
 export function scanPinning(server: ResolvedServer): Finding[] {
-  return launchedPackages(server.command, server.args).flatMap((p): Finding[] => {
+  // A line mcp-scan cannot read is a finding, never a silent pass.
+  const unread: Finding[] = unwrapLaunch(server.command, server.args).unreadable.map(why => ({
+    id: 'unreadable-launch',
+    severity: 'HIGH',
+    description: `mcp-scan could not read all of this launch: ${why}. Part of what runs was not checked.`,
+    fixRecommendation: 'Start the server with one plain command, for example "npx" with its arguments.',
+    fixable: false,
+  }));
+  return unread.concat(launchedPackages(server.command, server.args).flatMap((p): Finding[] => {
     const state = pinState(p);
     if (state === 'pinned') return [];
     const description = {
@@ -111,7 +119,7 @@ export function scanPinning(server: ResolvedServer): Finding[] {
         : p.ecosystem === 'git' ? 'Pin a full commit hash.' : p.ecosystem === 'pypi' ? 'Pin an exact version, for example pkg==1.2.3.' : 'Pin an exact version, for example pkg@1.2.3.',
       fixable: false,
     }];
-  });
+  }));
 }
 
 export type VersionMatch = true | false | 'unknown';
@@ -228,7 +236,7 @@ export async function scanPackageDeep(server: ResolvedServer, offline: boolean =
 
   const { name: packageName, versionSpec } = parsePackageSpec(packageSpec);
 
-  if (offline) {
+  if (offline || !onlineName(packageSpec)) {
     return scanPackageOffline(packageName, versionSpec);
   }
 

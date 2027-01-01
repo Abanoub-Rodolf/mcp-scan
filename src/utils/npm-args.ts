@@ -1,5 +1,6 @@
 import { OFFICIAL_SERVERS, TRUSTED_COMMUNITY_SERVERS } from '../data/official-servers.js';
 import { KNOWN_MALICIOUS_PACKAGES } from '../data/known-malicious.js';
+import { couldBePackage } from './arg-walk.js';
 
 // npx/npm options whose value is the next arg, not the package.
 const NPX_VALUE_OPTS = new Set([
@@ -30,7 +31,8 @@ const NPM_NON_EXEC_SUBS = new Set([
 ]);
 const isExecSub = (w: string) => w === 'x' || (w.length >= 2 && 'exec'.startsWith(w));
 const isCreateSub = (w: string) => w === 'innit' || (w.length >= 2 && w !== 'in' && 'init'.startsWith(w)) || (w.length >= 2 && 'create'.startsWith(w));
-const MAX_CANDIDATES = 4;
+const MAX_CANDIDATES = 32;
+const MAX_PLAIN = 4;
 const MAX_PACKAGES = 32;
 
 /** npm init/create <spec> runs create-<name>; scoped @s -> @s/create, @s/n -> @s/create-n. */
@@ -63,6 +65,19 @@ export function launcher(command: unknown): string {
 }
 
 export function npxPackageCandidates(args: unknown, command?: string): string[] {
+  return scanNpx(args, command).all;
+}
+
+/**
+ * The candidates that can really run: named packages, and positionals up to the
+ * first one no unknown option can own. Only these are graded and looked up, so
+ * the launched program's own arguments never leave the machine.
+ */
+export function npxRunCandidates(args: unknown, command?: string): string[] {
+  return scanNpx(args, command).run;
+}
+
+function scanNpx(args: unknown, command?: string): { all: string[]; run: string[] } {
   const list = (Array.isArray(args) ? args : args && typeof args === 'object' ? Object.values(args) : [])
     .filter((a): a is string => typeof a === 'string');
   const cmd = launcher(command);
@@ -72,6 +87,24 @@ export function npxPackageCandidates(args: unknown, command?: string): string[] 
   let sub = cmd !== 'npm';
   let create = false;
   let endOpts = false;
+  // The unknown option that may own the next positional, and whether a
+  // positional no option can own has been seen.
+  let pending: string | null = null;
+  // How many of `pos` come before the server's own arguments.
+  let leading: number | null = null;
+  let plain = 0;
+  const take = (word: string) => {
+    const after = pending;
+    pending = null;
+    // A word an unknown option may own is always kept; the rest are capped.
+    const full = after === null ? plain >= MAX_PLAIN : pos.length >= MAX_CANDIDATES;
+    if (full || !couldBePackage({ word, index: 0, after })) return;
+    pos.push(word);
+    if (after === null) {
+      plain++;
+      leading ??= pos.length;
+    }
+  };
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     // npx options end at the first positional; anything after it is the
@@ -97,8 +130,9 @@ export function npxPackageCandidates(args: unknown, command?: string): string[] 
         if (a.startsWith('-p=')) { pkgs.push(a.slice(3)); continue; }
         if ((a === '--package' || a === '-p' || a === '--no-package') && i + 1 < list.length) { pkgs.push(list[++i]); continue; }
       }
-      if (a === '-c' || a === '--call' || NPX_VALUE_OPTS.has(a) || /^--@[^:]+:registry$/.test(a)) i++;
-      else if (!a.startsWith('-') && pos.length < MAX_CANDIDATES) pos.push(a);
+      if (a === '-c' || a === '--call' || NPX_VALUE_OPTS.has(a) || /^--@[^:]+:registry$/.test(a)) { i++; pending = null; }
+      else if (!a.startsWith('-')) take(a);
+      else pending = a.includes('=') || NPX_BOOL_OPTS.has(a) || a.startsWith('--no-') ? null : a;
       continue;
     }
     if (!endOpts && a === '--') endOpts = true;
@@ -110,29 +144,33 @@ export function npxPackageCandidates(args: unknown, command?: string): string[] 
       // and it must never reach a registry lookup.
       else if (a === '-c' || a === '--call') i++;
       else if (a.startsWith('--call=') || a.startsWith('-c=')) continue;
-      else if (NPX_VALUE_OPTS.has(a) || /^--@[^:]+:registry$/.test(a)) i++;
-      else if (!a.includes('=') && !NPX_BOOL_OPTS.has(a) && !a.startsWith('--no-')) ambiguous = true;
+      else if (NPX_VALUE_OPTS.has(a) || /^--@[^:]+:registry$/.test(a)) { i++; pending = null; }
+      else if (!a.includes('=') && !NPX_BOOL_OPTS.has(a) && !a.startsWith('--no-')) { ambiguous = true; pending = a; }
+      else pending = null;
     } else if (!sub) {
       if (isExecSub(a)) sub = true;
       else if (isCreateSub(a)) sub = create = true;
-      else if (NPM_NON_EXEC_SUBS.has(a)) return [];
-      else if (!ambiguous) { sub = true; pos.push(a); }
+      else if (NPM_NON_EXEC_SUBS.has(a)) return { all: [], run: [] };
+      else if (!ambiguous) { sub = true; take(a); }
       // else: the value of an unknown flag before the subcommand
-    } else pos.push(a);
+      else pending = null;
+    } else take(a);
   }
+  const runs = pos.slice(0, leading ?? pos.length);
   if (pkgs.length > 0) {
     // Risk first, so the cap can only ever drop allowlisted packages.
     const rank = (p: string) => KNOWN_MALICIOUS_PACKAGES.has(parsePackageSpec(p).name) ? 0 : isKnownPkg(p) ? 2 : 1;
     // After an unknown flag the positionals may still be what runs, so keep them.
-    const all = ambiguous ? [...pkgs, ...pos.filter(c => !/^\.{0,2}\/|\s/.test(c))] : pkgs;
-    return [...new Set(all)].sort((x, y) => rank(x) - rank(y)).slice(0, MAX_PACKAGES);
+    const withNamed = (rest: string[]) => [...new Set(ambiguous ? [...pkgs, ...rest.filter(c => !/^\.{0,2}\/|\s/.test(c))] : pkgs)]
+      .sort((x, y) => rank(x) - rank(y)).slice(0, MAX_PACKAGES);
+    return { all: withNamed(pos), run: withNamed(runs) };
   }
-  let cands = create ? pos.map(createPackage) : pos;
-  if (ambiguous && cands.length > 1) {
-    const valid = cands.filter(c => validatePackageName(c).valid);
-    if (valid.length > 0) cands = valid;
-  }
-  return cands;
+  const graded = (list: string[]) => {
+    const cands = create ? list.map(createPackage) : list;
+    const valid = ambiguous && cands.length > 1 ? cands.filter(c => validatePackageName(c).valid) : [];
+    return valid.length > 0 ? valid : cands;
+  };
+  return { all: graded(pos), run: graded(runs) };
 }
 
 /**
@@ -141,7 +179,7 @@ export function npxPackageCandidates(args: unknown, command?: string): string[] 
  * scan.ts also grades the others, so a flag value can never hide a package.
  */
 export function npxPackageArg(args: unknown, command?: string): string | undefined {
-  return pickPackage(npxPackageCandidates(args, command));
+  return pickPackage(npxRunCandidates(args, command));
 }
 
 export function pickPackage(cands: string[]): string | undefined {

@@ -22,6 +22,7 @@ export const FINDING_IDS = [
   'supply-chain-low-trust',
   'supply-chain-rug-pull',
   'unpinned-package',
+  'unreadable-launch',
   'hidden-instruction-risk',
   'capability-escalation-risk',
   'tool-exfiltration-risk',

@@ -14,7 +14,7 @@ import { scanPromptInjection } from '../scanners/prompt-injection-scanner.js';
 import { scanToolPoisoning } from '../scanners/tool-poisoning-scanner.js';
 import { scanEnvLeak } from '../scanners/env-leak-scanner.js';
 import { scanSupplyChain, SupplyChainResult } from '../scanners/supply-chain-scanner.js';
-import { scanPackageDeep, scanPinning, npxPackageArg, npxPackageCandidates, parsePackageSpec, launcher, NPX_BOOL_OPTS } from '../scanners/package-scanner.js';
+import { scanPackageDeep, scanPinning, npxPackageArg, npxRunCandidates, parsePackageSpec, launcher, NPX_BOOL_OPTS } from '../scanners/package-scanner.js';
 import { scanLicense } from '../scanners/license-scanner.js';
 import { scanDataFlow } from '../scanners/data-flow-scanner.js';
 import { scanNetworkEgress } from '../scanners/network-egress-scanner.js';
@@ -184,7 +184,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
       if (cmd === 'npx' || cmd === 'npm') {
         const pkgArg = npxPackageArg(server.args, server.command);
         if (pkgArg) packageName = pkgArg;
-        candidates = npxPackageCandidates(server.args, server.command);
+        candidates = npxRunCandidates(server.args, server.command);
       }
       // Keep the flags that pick where npm installs from, so an alternate
       // candidate is graded against the same registry as the real launch.

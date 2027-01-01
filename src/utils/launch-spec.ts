@@ -1,10 +1,11 @@
 // The one place that answers "which remote packages does this launch run, and
 // at what version text". Every scanner reads launches through here.
-import { launcher, npxPackageCandidates, parsePackageSpec, pickPackage } from './npm-args.js';
+import { launcher, npxRunCandidates, parsePackageSpec, pickPackage, validatePackageName } from './npm-args.js';
 import { unwrapCommands, Command } from './launch-wrappers.js';
 import { dockerImages, pypiRuns } from './launch-runners.js';
+import { couldBePackage, pendingFlag, positionals, tokenShaped, type Flags } from './arg-walk.js';
 
-export { unwrapCommands } from './launch-wrappers.js';
+export { unwrapCommands, unwrapLaunch, isRunner } from './launch-wrappers.js';
 
 export type Ecosystem = 'npm' | 'pypi' | 'jsr' | 'oci' | 'git';
 
@@ -33,9 +34,17 @@ function gitPackage(spec: string): LaunchedPackage {
   return { ecosystem: 'git', name, version: npmRef ?? pipRef, spec };
 }
 
-export function npmPackage(spec: string, ecosystem: 'npm' | 'jsr' = 'npm'): LaunchedPackage | null {
-  const alias = /^(?:@[^/@]+\/)?[^@/]+@npm:(.+)$/.exec(spec) ?? /^npm:(.+)$/.exec(spec);
-  if (alias) return npmPackage(alias[1], ecosystem);
+// "npm:x" and "name@npm:x" install x. Cut at the last one in a single step, so
+// a spec made of thousands of prefixes cannot exhaust the stack.
+function aliasTarget(spec: string): string {
+  const at = spec.lastIndexOf('npm:');
+  if (at < 0) return spec;
+  const before = spec.slice(0, at);
+  return at === 0 || before.endsWith('npm:') || /^(@[^/@]+\/)?[^@/]+@$/.test(before) ? spec.slice(at + 4) : spec;
+}
+
+export function npmPackage(written: string, ecosystem: 'npm' | 'jsr' = 'npm'): LaunchedPackage | null {
+  const spec = aliasTarget(written);
   if (LOCAL.test(spec)) return null;
   // owner/repo without a scope is npm's GitHub shorthand.
   if (GIT.test(spec) || /^[A-Za-z0-9][\w.-]*\/[\w.-]+(#.*)?$/.test(spec)) return gitPackage(spec);
@@ -58,45 +67,67 @@ export function pypiPackage(spec: string): LaunchedPackage | null {
   return { ecosystem: 'pypi', name: m[1], version: rest.replace(/^@\s*/, '') || null, spec };
 }
 
-// Value-taking flags before the package for the npm-style runners.
-const DLX_VALUE = new Set(['--registry', '--dir', '-C', '--filter', '--reporter', '--cwd', '--allow-build', '--config', '--cache-dir']);
+// Options of bunx, pnpm dlx and yarn dlx. Any other may or may not take the next argument.
+const DLX: Flags = {
+  value: new Set(['--registry', '--dir', '-C', '--filter', '--reporter', '--cwd', '--allow-build', '--config', '--cache-dir', '--package', '-p']),
+  bool: f => ['-y', '--yes', '-q', '--quiet', '-s', '--silent', '--bun', '--no-install', '--verbose', '--prefer-offline',
+    '--prefer-online', '--offline', '--no-cache', '--shell-mode', '--recursive', '-r', '-w', '--workspace-root'].includes(f),
+};
 
-/** bunx, pnpm dlx, yarn dlx: --package names win, else the first positional. */
+/** bunx, pnpm dlx, yarn dlx: --package names win, else the possible positionals. */
 function dlxSpecs(args: string[]): string[] {
+  const found = positionals(args, DLX);
+  const end = found.length > 0 ? found[found.length - 1].index : args.length;
   const named: string[] = [];
-  for (let i = 0; i < args.length; i++) {
+  for (let i = 0; i < end; i++) {
     const a = args[i];
     if (a.startsWith('--package=') || a.startsWith('-p=')) named.push(a.slice(a.indexOf('=') + 1));
     else if ((a === '--package' || a === '-p') && i + 1 < args.length) named.push(args[++i]);
-    else if (DLX_VALUE.has(a)) i++;
-    else if (!a.startsWith('-')) return named.length > 0 ? named : [a];
   }
-  return named;
+  // With --package the last positional is only the bin, unless an unknown option may have eaten it.
+  const rest = found.filter(p => couldBePackage(p) && (named.length === 0 || p.after !== null));
+  return [...named, ...rest.map(p => p.word)];
 }
 
-// Subcommand position after global options, or -1.
+// Subcommand position after global options, or -1. A word after an unknown
+// option may be its value, so the search goes on past it.
 function subcommand(args: string[], words: string[]): number {
+  let after: string | null = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (words.includes(a)) return i;
-    if (a === '--package' || a === '-p' || DLX_VALUE.has(a)) i++;
-    else if (!a.startsWith('-')) return -1;
+    if (DLX.value.has(a)) { i++; after = null; }
+    else if (a.startsWith('-')) after = pendingFlag(a, DLX);
+    else if (after !== null) after = null;
+    else return -1;
   }
   return -1;
 }
 
-const DENO_VALUE = new Set(['-c', '--config', '--import-map', '--lock', '--cert', '--seed', '--location', '--log-level', '-L']);
+const DENO: Flags = {
+  value: new Set(['-c', '--config', '--import-map', '--lock', '--cert', '--seed', '--location', '--log-level', '-L',
+    '--env-file', '--env', '--v8-flags', '--ext', '--node-modules-dir', '--vendor', '--preload', '--conditions']),
+  bool: f => /^(-[AqrRENSWI]|--(allow|deny|no|unstable)(-[\w-]+)?|--quiet|--reload|--cached-only|--frozen|--watch)$/.test(f),
+};
 
+// Only npm: and jsr: name remote code, so every such word before the local script counts.
 function denoPackages(args: string[]): Array<LaunchedPackage | null> {
-  const start = args.findIndex(a => a === 'run' || a === 'serve' || a === 'x');
-  for (let i = start + 1; start >= 0 && i < args.length; i++) {
+  const verb = args.findIndex(a => a === 'run' || a === 'serve' || a === 'x');
+  const out: Array<LaunchedPackage | null> = [];
+  let after: string | null = null;
+  for (let i = verb + 1; i < args.length; i++) {
     const a = args[i];
-    if (DENO_VALUE.has(a)) { i++; continue; }
-    if (a.startsWith('-')) continue;
     const m = /^(npm|jsr):\/?(@[^/]+\/[^/]+|[^@/][^/]*)/.exec(a);
-    return m ? [npmPackage(m[2], m[1] as 'npm' | 'jsr')] : [];
+    if (m) {
+      out.push(npmPackage(m[2], m[1] as 'npm' | 'jsr'));
+      if (after === null) break;
+      after = null;
+    } else if (DENO.value.has(a)) { i++; after = null; }
+    else if (a.startsWith('-')) after = pendingFlag(a, DENO);
+    else if (after !== null) after = null;
+    else break;
   }
-  return [];
+  return out;
 }
 
 function packagesFor({ command, args }: Command): Array<LaunchedPackage | null> {
@@ -105,17 +136,18 @@ function packagesFor({ command, args }: Command): Array<LaunchedPackage | null> 
   switch (name) {
     case 'npx':
     case 'npm':
-      return npm(npxPackageCandidates(args, command));
+      return npm(npxRunCandidates(args, command));
     case 'bunx':
     case 'pnpx':
       return npm(dlxSpecs(args));
     case 'bun':
-      return args[0] === 'x' ? npm(dlxSpecs(args.slice(1))) : [];
     case 'pnpm':
     case 'yarn': {
-      const at = subcommand(args, ['dlx']);
-      // --package may sit before dlx, so it is kept while the subcommand goes.
-      return at < 0 ? [] : npm(dlxSpecs([...args.slice(0, at), ...args.slice(at + 1)]));
+      const at = subcommand(args, name === 'bun' ? ['x'] : ['dlx']);
+      if (at < 0) return [];
+      // Only --package survives from before the subcommand: no package can sit there.
+      const named = args.slice(0, at).filter((a, i, before) => /^(--package|-p)(=|$)/.test(a) || /^(--package|-p)$/.test(before[i - 1] ?? ''));
+      return npm(dlxSpecs([...named, ...args.slice(at + 1)]));
     }
     case 'uvx':
     case 'uv':
@@ -150,10 +182,25 @@ export function primaryNpm(command: unknown, args: unknown): { spec: string; via
     const specs = packagesFor(via).flatMap(p => (p?.ecosystem === 'npm' ? [p.spec] : []));
     const spec = pickPackage(specs);
     // An npm: alias is looked up under the real package it installs.
-    if (spec) return { spec: npmPackage(spec)?.spec ?? spec, via };
+    const real = spec === undefined ? undefined : npmPackage(spec)?.spec ?? spec;
+    if (real) return { spec: real, via };
   }
   return undefined;
 }
 
-const RUNNERS = new Set(['npx', 'npm', 'bunx', 'bun', 'pnpm', 'pnpx', 'yarn', 'uvx', 'uv', 'pipx', 'deno', 'docker', 'podman']);
-export const isRunner = (command: string) => RUNNERS.has(launcher(command));
+/**
+ * The only text from a config that may go online: a package name that is a
+ * valid name and does not look like a token. Never a version, never an argument.
+ */
+export function onlineName(spec: string): string | null {
+  const checked = validatePackageName(spec);
+  return checked.valid && !tokenShaped(checked.name) ? checked.name : null;
+}
+
+/** Every word of a launch, for the blocklist: no parser mistake can hide a name from it. */
+export function mentionedNames(command: unknown, args: unknown): string[] {
+  const list = Array.isArray(args) ? args : args && typeof args === 'object' ? Object.values(args) : [];
+  return [command, ...list].flatMap(a => (typeof a === 'string' ? a.split(/[\s;&|()<>"'`=,]+/) : []))
+    .filter(Boolean)
+    .map(w => parsePackageSpec(aliasTarget(w).replace(/^jsr:/, '')).name);
+}
