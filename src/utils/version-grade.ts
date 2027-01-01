@@ -8,8 +8,9 @@ export type PinState = 'pinned' | 'missing' | 'tag' | 'floating';
 // SHA-1 or SHA-256. A short hash or a git tag can be moved or collided.
 const FULL_COMMIT = /^([0-9a-f]{40}|[0-9a-f]{64})$/i;
 const DIGEST = /^sha(256|384|512):[0-9a-f]{32,}$/i;
-// PEP 440 release, with the optional pre, post, dev and local parts.
-const PEP440_EXACT = /^v?(\d+!)?\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?(\+[a-z0-9.]+)?$/i;
+// PEP 440 release, with the optional pre, post, dev and local parts in every
+// spelling it normalizes ("1.0-rc1", "1.0.alpha_2", "1.0-1").
+const PEP440_EXACT = /^v?(\d+!)?\d+(\.\d+)*([-_.]?(a|b|c|rc|alpha|beta|pre|preview)[-_.]?\d*)?(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z0-9]+([-_.][a-z0-9]+)*)?$/i;
 const RANGE_CHARS = /[\^~<>|*,!]|\s|(^|\.)x($|\.)/i;
 // Image tags that name a line of releases: no digits, or only major or major.minor.
 const MOVING_IMAGE_TAG = /^(\D*|v?\d{1,3}(\.(\d{1,3}|x))?(-[a-z][a-z0-9.]*)?)$/i;

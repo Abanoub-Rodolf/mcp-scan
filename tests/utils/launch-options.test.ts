@@ -1,6 +1,11 @@
 // A wrapper's options come in many spellings. Each one either leads to the
 // package or is reported: none may end in silence.
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { describe, it, expect } from 'vitest';
+import { runScan } from '../../src/commands/scan.js';
+import { pinState } from '../../src/utils/version-grade.js';
 import { unwrapLaunch, launchedPackages } from '../../src/utils/launch-spec.js';
 import { extractServers } from '../../src/config/parser.js';
 import { scanSecrets } from '../../src/scanners/secret-scanner.js';
@@ -70,5 +75,35 @@ it.each(['Authorization: Bot huntertwo', 'Authorization: SSWS huntertwo', 'Autho
     const server = { name: 's', toolName: 't', configPath: '/c', command: 'sh', args } as ResolvedServer;
     if (header.includes('Digest') && args[0] === '-c') continue;
     expect(maskText(JSON.stringify(args), secretsIn(server))).not.toContain('huntertwo');
+  }
+});
+
+it.each(['C:\\Users\\alice\\mcp', 'mcp-data', '${HOME}/mcp', './mcp', '/Users/alice/mcp'])('the mount %s:/root/.config/mcp is quiet', (host) => {
+  const args = ['run', '-v', `${host}:/root/.config/mcp:ro`, 'img:1.2.3'];
+  expect(scanPermissions({ name: 's', toolName: 't', configPath: '/c', command: 'docker', args } as ResolvedServer).filter(f => f.severity === 'HIGH')).toEqual([]);
+});
+it.each(['C:\\Users\\alice\\.ssh', '${HOME}/.aws', '/etc', '~'])('the mount %s:/x is HIGH', (host) => {
+  const args = ['run', '-v', `${host}:/x`, 'img:1.2.3'];
+  expect(scanPermissions({ name: 's', toolName: 't', configPath: '/c', command: 'docker', args } as ResolvedServer).some(f => f.severity === 'HIGH')).toBe(true);
+});
+
+it.each(['1.0-rc1', '1.0rc1', '1.0.alpha_2', '1.0-1', '1.0.post1', '1.0-dev3', '1!2.0+local-1', '1.0c1'])('the PyPI version %s is one release', (v) => {
+  expect(launchedPackages('uvx', [`srv==${v}`]).map(pinState)).toEqual(['pinned']);
+});
+it.each(['==1.*', '>=1.0', '~=1.0', '==1.0-foo'])('the PyPI version %s is not', (v) => {
+  expect(launchedPackages('uvx', [`srv${v}`]).map(pinState)).toEqual(['floating']);
+});
+
+it('looks up the package behind a bunx option like any other', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-scan-bunx-'));
+  const config = path.join(dir, 'mcp.json');
+  try {
+    for (const args of [['--env-file', '.env'], ['--env-file', 'prod.env'], []]) {
+      fs.writeFileSync(config, JSON.stringify({ mcpServers: { s: { command: 'bunx', args: [...args, '@modelcontextprotocol/server-filesystem@2026.7.10'] } } }));
+      const report = await runScan({ config, silent: true, offline: true, ci: true });
+      expect(JSON.stringify(report), args.join(' ')).toContain('known-vulnerability-high');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -53,7 +53,8 @@ export function npmPackage(written: string, ecosystem: 'npm' | 'jsr' = 'npm'): L
   const at = spec.indexOf('@', 1);
   const name = parsePackageSpec(spec).name;
   // A range may hold spaces (">=1 <2"); a name never does.
-  if (/\s/.test(name)) return null;
+  // Nor does it start with "." or "_": that is a file such as ".env".
+  if (/\s|^[._]/.test(name)) return null;
   return { ecosystem, name, version: at > 0 && spec.slice(at + 1) ? spec.slice(at + 1) : null, spec };
 }
 
