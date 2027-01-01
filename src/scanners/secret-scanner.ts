@@ -3,7 +3,7 @@ import { Finding } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
 import { CLIENT_VARS, stripClientVars } from '../utils/client-vars.js';
 import { launcher } from '../utils/npm-args.js';
-import { splitCommandLine } from '../utils/launch-wrappers.js';
+import { splitCommandLine, takesLine } from '../utils/launch-wrappers.js';
 import {
   isPlaceholderValue, isPlaceholderPassword, isReference, isSecretName, looksSecret, namedValue,
   keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits, querySecret, isPlainPassword,
@@ -250,11 +250,12 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
   // "--flag=v", "NAME=v", "Header: v" or the flag before it. Shell strings are
   // split first, so an assignment inside "sh -c" is seen too.
   const argsArray = server.args ? (Array.isArray(server.args) ? server.args : Object.values(server.args)) : [];
-  const shell = /^(sh|bash|zsh|dash|cmd|env)$/.test(launcher(server.command));
-  const words = argsArray.flatMap((a: unknown) => {
-    if (typeof a !== 'string') return [];
-    return shell && /\s/.test(a) ? splitCommandLine(a, launcher(server.command) === 'cmd' ? 'cmd' : 'posix').flat() : [a];
-  });
+  const texts = argsArray.filter((a: unknown): a is string => typeof a === 'string');
+  const shell = [server.command ?? '', ...texts].some(takesLine);
+  const quoting = launcher(server.command) === 'cmd' ? 'cmd' : 'posix';
+  // A whole command line may also stand in "command" itself.
+  const line = typeof server.command === 'string' && /\s/.test(server.command) ? splitCommandLine(server.command, 'field').flat() : [];
+  const words = [...line, ...texts.flatMap(a => (shell && /\s/.test(a) ? splitCommandLine(a, quoting).flat() : [a]))];
   for (let i = 0; i < words.length; i++) {
     const before = findings.length;
     scanValue(words[i], 'argument');

@@ -28,6 +28,8 @@ const MAX_DEPTH = 64;
 const MAX_COMMANDS = 256;
 const TOO_DEEP = 'it nests or chains more commands than mcp-scan follows';
 
+/** Programs whose arguments hold a whole command line. */
+export const takesLine = (command: string) => SHELLS.has(launcher(command)) || /^(cmd|env|powershell|pwsh|su|sudo|ssh|eval)$/.test(launcher(command));
 export const isRunner = (command: string) => RUNNERS.has(launcher(command));
 
 /**
