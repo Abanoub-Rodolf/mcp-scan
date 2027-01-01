@@ -136,11 +136,15 @@ export function plainAssignment(words: string[]): string[] {
     return [`${env[1]}=${[env[2] ?? '', ...rest].join(' ').trim().replace(/^=\s*/, '')}`];
   }
   if (!/^(set|setenv|setx)$/i.test(words[0] ?? '')) return words;
+  // setx: /M stands alone, /S /U /P take a value, before the name or behind the value.
+  const option = (word = '') => words[0].toLowerCase() === 'setx' && /^\/[msup]$/i.test(word);
   let name = 1;
-  while (words[name]?.startsWith('-')) name++;
+  while (words[name]?.startsWith('-') || option(words[name])) name += option(words[name]) && !/m$/i.test(words[name]) ? 2 : 1;
   // fish erases, lists and asks with the same word: no value follows there.
   if (words.slice(1, name).some(flag => /^-[a-zA-Z]*[eqnSh]|^--(erase|query|names|show|help)$/.test(flag))) return words;
-  return /^[A-Za-z_]\w*$/.test(words[name] ?? '') && words[name + 1] !== undefined ? [`${words[name]}=${words.slice(name + 1).join(' ')}`] : words;
+  let end = name + 1;
+  while (end < words.length && !option(words[end])) end++;
+  return /^[A-Za-z_]\w*$/.test(words[name] ?? '') && end > name + 1 ? [`${words[name]}=${words.slice(name + 1, end).join(' ')}`] : words;
 }
 
 /** The value an argument assigns to a name: --flag=v, NAME=v or "Header: v". */

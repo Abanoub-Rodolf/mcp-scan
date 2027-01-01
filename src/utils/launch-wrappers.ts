@@ -37,11 +37,19 @@ export const takesLine = (command: string) => SHELLS.has(launcher(command)) || /
  * NAME=v. Secrets are found and masked from this one reading.
  */
 export function launchWords(command: string | undefined, args: string[]): string[] {
-  // A whole command line may also stand in "command" itself.
-  const line = command && /\s/.test(command) ? splitCommandLine(command, 'field').flatMap(plainAssignment) : [];
-  if (![command ?? '', ...args].some(takesLine)) return [...line, ...args];
+  // A whole command line may also stand in "command" itself. Each command of it
+  // is read like any launch, and the last one takes the args.
+  const lines = command && /\s/.test(command) ? splitCommandLine(command, 'field') : [];
+  if (lines.length > 0 && lines[0][0] !== command) {
+    lines[lines.length - 1] = lines[lines.length - 1].concat(args);
+    return lines.flatMap(words => {
+      const assigned = plainAssignment(words);
+      return assigned !== words || /\s/.test(words[0]) ? assigned : [words[0], ...launchWords(words[0], words.slice(1))];
+    });
+  }
+  if (![command ?? '', ...args].some(takesLine)) return args;
   const quoting = launcher(command) === 'cmd' ? 'cmd' : 'posix';
-  const out = [...line];
+  const out: string[] = [];
   // One by one: a call cannot take the half million words a hostile line holds.
   const add = (found: string[]) => { for (const word of found) out.push(word); };
   let loose: string[] = [];

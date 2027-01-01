@@ -113,7 +113,7 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
         });
       }
       // Two or more named segments (~/projects/alpha) is a scoped folder.
-    } else if (value === '/root' || BROAD_PATHS.some(p => value.startsWith(p) && value.split('/').length <= 3)) {
+    } else if (value === '/root' || BROAD_PATHS.some(p => (value === p || value.startsWith(`${p}/`)) && value.split('/').length <= 3)) {
       // A bare home directory (/Users/<user>) or its parent is the whole
       // account, so it grades with the dangerous paths, not below them.
       findings.push({

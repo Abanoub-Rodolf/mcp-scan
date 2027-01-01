@@ -12,8 +12,9 @@ const DIGEST = /^sha(256|384|512):[0-9a-f]{32,}$/i;
 // spelling it normalizes ("1.0-rc1", "1.0.alpha_2", "1.0-1").
 const PEP440_EXACT = /^v?(\d+!)?\d+(\.\d+)*([-_.]?(a|b|c|rc|alpha|beta|pre|preview)[-_.]?\d*)?(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z0-9]+([-_.][a-z0-9]+)*)?$/i;
 const RANGE_CHARS = /[\^~<>|*,!]|\s|(^|\.)x($|\.)/i;
-// Image tags that name a line of releases: no digits, or only major or major.minor.
-const MOVING_IMAGE_TAG = /^(\D*|v?\d{1,3}(\.(\d{1,3}|x))?(-[a-z][a-z0-9.]*)?)$/i;
+// An image tag names one build when it carries a full version, a date or a commit.
+// Every other tag, such as current-alpine3.19 or 20-slim, is moved to newer builds.
+const ONE_BUILD_TAG = /^([a-z]+[-_])?v?\d+\.\d+\.\d+|\d{4}-\d{2}-\d{2}|(^|[-_.])(\d{8}|sha-?[0-9a-f]{7,40})([-_.]|$)|^(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{7,40}$/i;
 
 export function pinState(p: LaunchedPackage): PinState {
   const v = p.version;
@@ -21,7 +22,7 @@ export function pinState(p: LaunchedPackage): PinState {
   if (v === null || v === '') return 'missing';
   // A variable is filled in elsewhere: unknown here, so not graded as a range.
   if (v.includes('${')) return 'tag';
-  if (p.ecosystem === 'oci') return DIGEST.test(v) || !MOVING_IMAGE_TAG.test(v) ? 'pinned' : 'floating';
+  if (p.ecosystem === 'oci') return DIGEST.test(v) || ONE_BUILD_TAG.test(v) ? 'pinned' : 'floating';
   if (v === 'latest') return 'floating';
   if (p.ecosystem === 'pypi') {
     const exact = /^(===?)\s*(.+)$/.exec(v);
