@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+- One launcher parser reads what a server really runs: npx, npm exec, bunx, pnpm dlx, yarn dlx, uvx, `uv run --with`, pipx run, deno `npm:`/`jsr:`, docker and podman run, also behind `sh -c`, `cmd /c`, `env` and full paths.
+- Pinning is judged from the version text. Ranges (`^`, `~`, `>=`, `1.x`, `1.2`), `@latest`, moving image tags and git refs without a full commit are HIGH; an exact version or image digest passes; a missing version stays MEDIUM. A caret range used to pass.
+- Misspelled names are compared whole, scope included, against the curated list and a snapshot of popular MCP packages (`scripts/update-popular-packages.mjs`). The same base name under an unrelated scope is no longer flagged.
+- Secrets: more provider formats, passwords in connection strings and Basic auth, encrypted and base64 private keys, and values under credential names in env, headers and arguments. Placeholders and references pass.
+
 ## [2.3.0] - 2026-10-25
 
 ### Added
