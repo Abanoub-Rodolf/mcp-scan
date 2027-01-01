@@ -5,7 +5,7 @@ import { detectTools } from '../config/detector.js';
 import { parseConfig, extractServers } from '../config/parser.js';
 import { logger } from '../utils/logger.js';
 import { ResolvedServer } from '../types/config.js';
-import { maskText, secretsIn } from '../utils/mask.js';
+import { maskText, secretsIn, wordsIn } from '../utils/mask.js';
 
 export async function runLs() {
   const tools = await detectTools({ fs, os, process });
@@ -29,11 +29,12 @@ export async function runLs() {
   }
 
   const known = rows.flatMap(r => secretsIn(r.server));
+  const unknown = rows.flatMap(r => wordsIn(r.server));
   for (const { tool, server } of rows) {
     table.push([
       tool,
       maskText(server.name, known),
-      maskText(server.url || server.command || '', known),
+      maskText(server.url || server.command || '', known, unknown),
       server.disabled ? 'Disabled' : 'Active',
       server.args?.length || 0,
       Object.keys(server.env || {}).length

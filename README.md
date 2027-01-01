@@ -65,7 +65,7 @@ mcp-scan was built after analyzing hundreds of publicly available MCP server con
 | Data Minimization | LOW | Tool requests significantly more data fields than necessary |
 | Missing Transport | HIGH | MCP server communicates over unencrypted transport |
 
-Pinning and name checks read the launch from the config text, including behind `sh -c`, `cmd /c` and `env`. They judge what is written, not what is already installed. CVE, publisher and trust lookups cover npm packages only. Secrets in a format that is not listed, under a name that does not say it is a credential, are not graded above MEDIUM. A launch mcp-scan cannot read in full is reported HIGH (`unreadable-launch`). Credentials found in a config are shown as `[redacted]` in every report; one with no known format, no telling name and little randomness cannot be recognized.
+Pinning and name checks read the launch from the config text, including behind `sh -c`, `cmd /c` and `env`. They judge what is written, not what is already installed. CVE, publisher and trust lookups cover npm packages only. Secrets in a format that is not listed, under a name that does not say it is a credential, are not graded above MEDIUM. A launch mcp-scan cannot read in full is reported HIGH (`unreadable-launch`). Reports show only words of a config that are known to be safe: packages, hosts, flags, folders and common launcher words. Everything else, including URL user info and query values, is `[redacted]`, because finding secrets by their place always missed one.
 
 ---
 

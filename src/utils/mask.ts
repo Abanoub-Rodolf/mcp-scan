@@ -6,6 +6,7 @@ import type { ResolvedServer } from '../types/config.js';
 import type { ScanReport } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
 import { launchWords } from './launch-wrappers.js';
+import { unknownWords } from './unknown-words.js';
 import { PEM_HEADER, entropyBits, isReference, isSecretName, keyValuePassword, looksSecret, namedValue } from './secret-values.js';
 
 const MASK = '[redacted]';
@@ -127,10 +128,20 @@ function leaves(entry: object): Array<[string, string]> {
   return out;
 }
 
+const argsOf = (server: ResolvedServer) => (Array.isArray(server.args) ? server.args : Object.values(server.args ?? {}))
+  .filter((a): a is string => typeof a === 'string');
+
+/** Every word of a config entry that is not known to be safe. Keys name settings and are not values. */
+export function wordsIn(server: ResolvedServer): string[] {
+  const command = typeof server.command === 'string' ? server.command : undefined;
+  const args = argsOf(server);
+  const values = leaves(server).filter(([key]) => key !== '' && key !== 'name').map(([, value]) => value);
+  return unknownWords([...values, ...launchWords(command, args)], command, args);
+}
+
 /** Every credential a config entry holds, wherever it stands. */
 export function secretsIn(server: ResolvedServer): string[] {
-  const args = (Array.isArray(server.args) ? server.args : Object.values(server.args ?? {}))
-    .filter((a): a is string => typeof a === 'string');
+  const args = argsOf(server);
   const pairs = [...Object.entries(server.env ?? {}), ...Object.entries(server.headers ?? {})]
     .filter((e): e is [string, string] => typeof e[1] === 'string');
   const texts = [server.name, server.type, server.command, server.url, ...args, ...pairs.flat()]
@@ -178,21 +189,18 @@ export function secretsIn(server: ResolvedServer): string[] {
   for (const m of line.matchAll(/(?<!\S)(--?[A-Za-z][\w-]{0,60})(?:[ \t]{1,20}|=)/g)) {
     if (named(m[1])) { found.push(line.slice(m.index + m[0].length).trim()); break; }
   }
-  for (const [key, value] of pairs) if (named(key) || looksSecret(value) && entropyBits(value) > 3.5) found.push(value);
-  // No name and no known format: as random as the scanner already reports.
-  for (const word of every.flatMap(words)) {
-    const value = word.slice(word.lastIndexOf('=') + 1);
-    // An address keeps its readable part: only what stands beside the password counts.
-    const parts = value.includes('://') ? formats(value).reduce((rest, secret) => rest.flatMap(r => r.split(secret)), [value]) : [value];
-    for (const part of parts) if (part.length >= 20 && entropyBits(part) > 4.5) found.push(part);
-  }
+  // A server's name stays readable, so a random key pasted into it is taken here.
+  for (const word of words(server.name ?? '')) if (word.length >= 20 && entropyBits(word) > 4.5) found.push(word);
   return [...new Set(found.map(v => v.replace(/^["']|["']$/g, '')).filter(worthMasking))];
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// A short word is hidden where it stands alone, or "data" would blank "database".
+const alone = (word: string) => (word.length < 8 && /^[A-Za-z0-9]+$/.test(word) ? `(?<![A-Za-z0-9])${word}(?![A-Za-z0-9])` : escape(word));
+
 // Longest first, so a secret that contains a shorter one goes whole.
-function replacer(secrets: string[]): (text: string) => string {
+function replacer(secrets: string[], partial: string[] = []): (text: string) => string {
   const forms = new Set<string>();
   for (const s of secrets) {
     forms.add(s);
@@ -200,13 +208,16 @@ function replacer(secrets: string[]): (text: string) => string {
     try { forms.add(encodeURIComponent(s)); forms.add(decodeURIComponent(s)); } catch (_e) { /* not percent-encoded */ }
   }
   const all = [...forms].filter(s => s.length >= SHORTEST).sort((a, b) => b.length - a.length);
-  const huge = all.filter(s => s.length > 2000);
+  const known = new Set(all);
+  const loose = [...new Set(partial)].filter(w => w.length >= SHORTEST && !known.has(w)).sort((a, b) => b.length - a.length);
+  const huge = [...all, ...loose].filter(s => s.length > 2000);
   const small = all.filter(s => s.length <= 2000);
   // Case-insensitive: some checks lowercase names and hosts before quoting them.
   // Each on its own, so that two overlapping secrets are both hidden in full;
   // a hostile config with very many goes through one combined search.
-  const sources = small.map(escape);
-  const searches = (small.length > 200 ? [sources.join('|')] : sources).map(source => new RegExp(source, 'gi'));
+  // The combined one looks ahead from every position, so overlaps are seen too.
+  const sources = [...small.map(escape), ...loose.filter(w => w.length <= 2000).map(alone)];
+  const searches = (sources.length > 200 ? [`(?=(${sources.join('|')}))`] : sources).map(source => new RegExp(source, 'gi'));
   return text => {
     // The text is also read on its own, for a value no config field gave us.
     const own = new Set([...formats(text), ...namedValues(words(text), true)].filter(worthMasking));
@@ -218,7 +229,7 @@ function replacer(secrets: string[]): (text: string) => string {
     for (const secret of [...own, ...huge]) {
       for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + secret.length)) spans.push([at, at + secret.length]);
     }
-    for (const search of searches) for (const m of text.matchAll(search)) spans.push([m.index, m.index + m[0].length]);
+    for (const search of searches) for (const m of text.matchAll(search)) spans.push([m.index, m.index + (m[1] ?? m[0]).length]);
     if (spans.length === 0) return text;
     spans.sort((x, y) => x[0] - y[0]);
     const parts: string[] = [];
@@ -235,19 +246,27 @@ function replacer(secrets: string[]): (text: string) => string {
 }
 
 /** Masks one line of text: a log line, an error, a listing. */
-export const maskText = (text: string, known: string[] = []) =>
-  replacer([...known, ...namedValues(words(text)).filter(worthMasking)])(text);
+export const maskText = (text: string, known: string[] = [], loose: string[] = []) =>
+  replacer([...known, ...namedValues(words(text)).filter(worthMasking)], loose)(text);
 
 /** A parser's complaint without the source text it quotes, which can be half a key. */
 export const parseReason = (message: string) => maskText(message.split('\n')[0].replace(/"[\s\S]*"/, '"..."'));
 
 /** The report as it may be shown or written: no string in it holds a credential. */
 export function maskReport(report: ScanReport, servers: ResolvedServer[] = []): ScanReport {
-  const mask = replacer(servers.flatMap(secretsIn));
+  const secrets = servers.flatMap(secretsIn);
+  const mask = replacer(secrets, servers.flatMap(wordsIn));
+  // A server's name and where its config was found are how a reader finds it,
+  // not text from inside the entry: another entry's words do not blank them.
+  const where = replacer(secrets);
   const clean = (value: unknown): unknown => {
     if (typeof value === 'string') return mask(value);
     if (Array.isArray(value)) return value.map(clean);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v)]));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => {
+      // A finding stays the same finding: only the words shown may change.
+      if (k === 'id' || k === 'severity') return [k, v];
+      return [k, (k === 'serverName' || k === 'toolName' || k === 'configPath') && typeof v === 'string' ? where(v) : clean(v)];
+    }));
     return value;
   };
   return { ...report, results: clean(report.results) as ScanReport['results'] };

@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A scanner that fails on a config is reported HIGH instead of LOW: what it would have found is unknown.
 - Permission rules read paths in one normal form. For docker and podman only the folders of this machine are graded, in every spelling of `-v` and `--mount`; a path inside the container, an `--env-file` or a container argument is no longer flagged.
 - Only validated package names go online. Versions and ranges are resolved from the registry's answer, never sent.
+- Reports hide every word of a config that is not known to be safe (packages, hosts, flags, folders and launcher words stay), so an unusual value now shows as `[redacted]`.
+- Finding secrets by their place kept missing one, so what is shown is now the list and what is hidden is the rest. Finding ids and severities do not change.
 
 ### Fixed
 - An unknown option, wrapper, long command chain or `npx -c` string no longer hides the package that runs. The blocklist reads every word of the launch.
