@@ -107,3 +107,40 @@ it('looks up the package behind a bunx option like any other', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const graded = (command: string, args?: string[]) => scanPermissions({ name: 's', toolName: 't', configPath: '/c', command, args } as ResolvedServer).map(f => f.severity);
+it.each<[string, string[]?]>([
+  ['docker', ['run', '--rm', '-v', '/Users/alice/config:/etc/mcp', 'mcp/fs:1.0.0', '/etc/mcp/config.json']],
+  ['docker', ['run', 'mcp/fs:1.0.0', '/root']], ['docker', ['run', '-v', '/etc/data', 'mcp/fs:1.0.0']],
+  ['docker', ['run', '-w', '/usr/src/app', 'mcp/fs:1.0.0']], ['docker', ['run', '-e', 'CONF=/root/.config/x', 'mcp/fs:1.0.0']],
+  ['docker run --rm -v /Users/alice/mcp:/root/.config/mcp mcp/fs:1.0.0'],
+])('a path inside the container is not graded: %s %j', (command, args) => {
+  expect(graded(command, args)).toEqual([]);
+});
+it.each<[string, string[]?]>([
+  ['docker run --rm -v /Users/alice/.ssh:/keys mcp/fs:1.0.0'], ['docker', ['run', '-vC:\\Users\\alice\\.ssh:/keys', 'mcp/fs:1.0.0']],
+  ['sudo', ['docker', 'run', '-v', '/etc:/x', 'mcp/fs:1.0.0']], ['sh', ['-c', 'docker run --volume=/Users/alice:/x mcp/fs:1.0.0']],
+  ['podman', ['run', '--mount', 'type=bind,src=/home/bob/.aws,dst=/x', 'mcp/fs:1.0.0']], ['docker', ['run', '-v', '${HOME:-/root}/.ssh:/x', 'mcp/fs:1.0.0']],
+  ['docker run --privileged mcp/fs:1.0.0'], ['docker', ['run', '-v', '/:/host', 'mcp/fs:1.0.0']],
+])('a folder of this machine is graded: %s %j', (command, args) => {
+  expect(graded(command, args)).toEqual(['HIGH']);
+});
+
+it.each<[string, string[]]>([
+  ['powershell', ['-NoProfile', '-Command']], ['pwsh', ['-c']], ['fish', ['-c']], ['ksh', ['-c']], ['bash', ['-c']], ['sudo', ['bash', '-c']],
+])('a key in a %s line is found', (command, args) => {
+  const line = "curl -H 'X-Api-Key: aB3xY9zQ' https://api.example.com";
+  expect(scanSecrets({ name: 's', toolName: 't', configPath: '/c', command, args: [...args, line] } as ResolvedServer).map(f => f.id)).toContain('exposed-secret');
+});
+
+it.each(['Pass#word', "Pa'ss?word", 'Pa/ss/word', 'P@ss@word', 'Password1'])('the password %s in a database address is masked', (password) => {
+  const url = `postgres://u:${password}@db.example.com/x`;
+  for (const at of [{ args: ['server.js', url] }, { url }, { headers: { X: url } }, { args: ['-c', `psql '${url}' -c 1`] }]) {
+    const out = maskText(JSON.stringify(at), secretsIn({ name: 's', toolName: 't', configPath: '/c', command: 'node', ...at } as never));
+    expect(out).not.toContain(password.slice(-4));
+    expect(out).toContain('db.example.com');
+  }
+});
+it('a port in an address is not a password', () => {
+  expect(maskText('http://localhost:8080/pkg/@scope/x')).toBe('http://localhost:8080/pkg/@scope/x');
+});

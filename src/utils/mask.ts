@@ -38,6 +38,9 @@ function formats(text: string): string[] {
     if (colon >= 0) out.push(m[1].slice(colon + 1));
     else if (m[1].length >= 8) out.push(m[1]);
   }
+  // Passwords are often written unescaped: "#", "/", "'" and "@" belong to them.
+  // "://host:8080/a@b" holds a port, not a password.
+  for (const m of text.matchAll(/:\/\/[^\s"/:@]{0,256}:(?!\d{1,5}[/?#])((?:[^\s"@]|@(?=[^\s"/@]{0,256}@)){1,256})@/g)) out.push(m[1]);
   for (const m of text.matchAll(/\b(?:Bearer|Basic)\s+([A-Za-z0-9+/._~-]{8,}={0,2})/g)) out.push(m[1]);
   return out;
 }
