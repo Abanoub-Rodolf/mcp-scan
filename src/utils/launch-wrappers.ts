@@ -22,7 +22,7 @@ const INERT = new Set(['echo', 'printf', 'which', 'type', 'grep', 'cat', 'man', 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // A word that is nothing but a variable: $X, ${X:-y}, $env:X, %X%, !X!. A bare
 // "$" is what is left of "$(...)". A path that starts with one is not matched.
-const VARIABLE = /^(\$([A-Za-z_]\w*|env:[A-Za-z_]\w*|\{[^{}]*\})?|%[A-Za-z_][\w()]*%|![A-Za-z_]\w*!)$/;
+const VARIABLE = /^(\$([A-Za-z_]\w*|env:[A-Za-z_]\w*|\{[^{}]*\})?|%[A-Za-z_][\w()]*%|![A-Za-z_]\w*!)$|^`/;
 // Far past any real config. A line beyond them is reported, never dropped in silence.
 const MAX_DEPTH = 64;
 const MAX_COMMANDS = 256;
@@ -152,10 +152,13 @@ function unwrap(command: string, args: string[], depth: number, out: Walk): void
   if (VARIABLE.test(command)) out.unreadable.add('the command is held in a variable');
   const name = launcher(command);
   if (name === 'env') return fromWords(envCommand(args), depth + 1, out);
-  if (SHELLS.has(name)) {
-    const flag = args.findIndex(a => /^-[a-z]*c$/i.test(a));
-    if (flag >= 0 && args[flag + 1] !== undefined) {
-      for (const words of splitCommandLine(args[flag + 1], 'posix', out.unreadable)) fromWords(words, depth + 1, out);
+  if (SHELLS.has(name) || name === 'eval') {
+    const flag = args.findIndex(a => /^(-[a-z]*c|--command)$/i.test(a));
+    const at = args[flag + 1] === '--' ? flag + 2 : flag + 1;
+    // eval joins its words and reads them again.
+    const line = name === 'eval' ? args.join(' ') : flag >= 0 ? args[at] : undefined;
+    if (line !== undefined) {
+      for (const words of splitCommandLine(line, 'posix', out.unreadable)) fromWords(words, depth + 1, out);
       return;
     }
   }

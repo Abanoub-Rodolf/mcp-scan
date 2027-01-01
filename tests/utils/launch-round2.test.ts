@@ -79,3 +79,25 @@ describe('paths are normalised before every permission rule', () => {
     expect(high('node', ['/Users/alice/projects/app/', '~/projects/app/'])).toBe(false);
   });
 });
+
+describe('brothers of the same faults', () => {
+  it.each<[string, string[]]>([
+    ['sh', ['-c', 'eval "$CMD"']], ['sh', ['-c', '`which npx` -y a@1.0.0']],
+  ])('%s %j is reported unreadable', (command, args) => {
+    expect(unwrapLaunch(command, args).unreadable).not.toEqual([]);
+  });
+
+  it.each<[string, string[]]>([
+    ['sh', ['-c', '--', 'npx evil-pkg@latest']], ['fish', ['--command', 'npx evil-pkg@latest']], ['sh', ['-c', 'eval "npx evil-pkg@latest"']],
+  ])('%s %j is read', (command, args) => {
+    expect(specs(command, args)).toContain('evil-pkg@latest');
+  });
+
+  it.each(['/etc:/data', '/Users/alice:/data', '/home/alice/:/data:ro', '~:/data'])('mounting %s is HIGH', mount => {
+    expect(scanPermissions(server('docker', ['run', '-v', mount, 'img:1.2.3'])).some(f => f.severity === 'HIGH')).toBe(true);
+  });
+
+  it('mounting a project folder stays quiet', () => {
+    expect(scanPermissions(server('docker', ['run', '-v', '/Users/alice/projects/app:/data', 'img:1.2.3']))).toEqual([]);
+  });
+});
