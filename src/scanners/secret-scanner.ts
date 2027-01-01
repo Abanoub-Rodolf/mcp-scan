@@ -2,29 +2,20 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
 import { CLIENT_VARS, stripClientVars } from '../utils/client-vars.js';
+import { launcher } from '../utils/npm-args.js';
+import { splitCommandLine } from '../utils/launch-wrappers.js';
+import {
+  isPlaceholderValue, isPlaceholderPassword, isReference, isSecretName, looksSecret, namedValue,
+  keyValuePassword, basicAuthPassword, pemText, isEmptyPem, entropyBits,
+} from '../utils/secret-values.js';
 
 // Entropy-detection calibration: values at least this long are checked,
 // and only flagged above this Shannon bits-per-character.
 const MIN_ENTROPY_VALUE_LENGTH = 20;
 const MIN_ENTROPY_BITS_PER_CHAR = 4.5;
 
-// Substrings that mark a matched value as a placeholder/template/vendor-doc
-// example rather than a real credential. Checked case-insensitively against
-// the value that matched a SECRET_PATTERNS regex. Deliberately narrow
-// (e.g. 'test123' not bare 'test') so real fake-but-random test fixtures
-// used elsewhere in this repo's own test suite (sequential alphabets,
-// repeated letters) don't collide with it.
-const PLACEHOLDER_TOKENS = [
-  'changeme', 'change_me', 'change-me', 'changeit', 'changethis',
-  'your-api-key', 'your_api_key', 'yourapikey',
-  'placeholder', 'dummy', 'redacted', 'test123', 'example', 'foobar',
-  'insertkeyhere', 'replacewithkey',
-];
-
-// Exact-match placeholders for DB-URL username/password fields. Substring
-// matching is too loose here (real passwords legitimately contain
-// "password" as part of a longer random string), so this list requires the
-// whole credential field to equal one of these words.
+// Exact-match weak username/password fields for dev hosts. Substring matching
+// is too loose (real passwords may contain "password").
 const WEAK_CREDENTIAL_WORDS = new Set([
   'changeme', 'change_me', 'change-me', 'changeit', 'changethis',
   'password', 'pass', 'admin', 'root', 'test', 'guest', 'secret',
@@ -44,21 +35,13 @@ const DEV_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', 'host', '
 // a real credential committed under examples/ still fires CRITICAL.
 const FIXTURE_PATH_REGEX = /(^|[\\/])(tests?|fixtures?|examples?|docs)([\\/]|$)|\.(template|sample|example|disabled)(\.|$)/i;
 
-function isPlaceholderValue(text: string): boolean {
-  const lower = text.toLowerCase();
-  if (PLACEHOLDER_TOKENS.some(token => lower.includes(token))) return true;
-  if (/x{4,}/i.test(text)) return true;
-  if (/<[a-z0-9_ -]{1,40}>/i.test(text)) return true;
-  return false;
-}
-
 /**
  * Extracts user/password/host from a "scheme://user:pass@host" value, if
  * present. Mirrors the shape of the 'Database URL with Credentials' pattern
  * but with capture groups, since SECRET_PATTERNS only stores a bare regex.
  */
 function extractDbCredentials(value: string): { user: string; password: string; host: string } | null {
-  const match = value.match(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^:@/\s]+):([^@/\s]+)@([^/\s]+)/);
+  const match = value.match(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^:@/\s]*):([^@/\s]+)@([^/\s]+)/);
   if (!match) return null;
   return { user: match[1], password: match[2], host: match[3] };
 }
@@ -70,28 +53,8 @@ function isWeakDbCredential(host: string, password: string, user: string): boole
   if (isDevHost && isWeakPassword) return true;
   // A placeholder-shaped password or username is weak regardless of host
   // (e.g. "your-api-key" on a real-looking prod hostname is still a template).
-  if (isPlaceholderValue(password) || isPlaceholderValue(user)) return true;
+  if (isPlaceholderPassword(password) || isPlaceholderValue(user)) return true;
   return false;
-}
-
-/**
- * Calculates the Shannon entropy of a string.
- * @param str The string to calculate entropy for.
- * @returns The entropy in bits per character.
- */
-function calculateEntropy(str: string): number {
-  if (!str) return 0;
-  const frequencies: Record<string, number> = {};
-  for (const char of str) {
-    frequencies[char] = (frequencies[char] || 0) + 1;
-  }
-  let entropy = 0;
-  const len = str.length;
-  for (const char in frequencies) {
-    const p = frequencies[char] / len;
-    entropy -= p * Math.log2(p);
-  }
-  return entropy;
 }
 
 /**
@@ -174,7 +137,8 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
             foundPattern = true; // matched shape, but confirmed placeholder: don't fall through to entropy either
             break;
           }
-        } else if (isPlaceholderValue(value) || (decoded !== null && isPlaceholderValue(decoded))) {
+        } else if (pattern.name === 'Private Key' ? isEmptyPem(value)
+          : isPlaceholderValue(value) || (decoded !== null && isPlaceholderValue(decoded))) {
           // Vendor doc examples (AWS's AKIA...EXAMPLE) and fabricated test
           // tokens (ghp_test123...) match the format regex but are not real.
           foundPattern = true;
@@ -195,23 +159,53 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
       }
     }
 
+    // Credentials that need reading, not only matching.
+    if (!foundPattern) {
+      const pem = pemText(value);
+      const password = keyValuePassword(value) ?? basicAuthPassword(value);
+      const name = pem && !isEmptyPem(pem) ? 'Private Key'
+        : password && !isPlaceholderPassword(password) ? 'password in a connection string or Basic credential' : null;
+      if (name) {
+        findings.push({
+          id: 'exposed-secret',
+          severity: FIXTURE_PATH_REGEX.test(server.configPath || '') ? 'HIGH' : 'CRITICAL',
+          description: `Exposed ${name} in ${source}${key ? ` '${key}'` : ''}.`,
+          fixRecommendation: 'Move the secret to a secure environment variable and reference it instead.',
+          fixable: true,
+        });
+        foundPattern = true;
+      }
+    }
+
     // 3. Entropy-based detection (if no pattern matched)
     // A client-expanded prefix is a path, not key material: grade the rest.
     const graded = stripClientVars(value);
+    if (!foundPattern && (isPlaceholderValue(graded) || isReference(graded))) return;
     if (!foundPattern && graded.length >= MIN_ENTROPY_VALUE_LENGTH) {
-      const entropy = calculateEntropy(graded);
+      const entropy = entropyBits(graded);
       if (entropy > MIN_ENTROPY_BITS_PER_CHAR && !isExemptFromEntropy(graded)) {
         // TQ-S-03 ticket 4: a bare high-entropy value is ambiguous on its
         // own, but nobody names a benign variable AWS_SECRET_ACCESS_KEY.
         // Credential-like key names remove the ambiguity, so grade HIGH.
-        const credentialKey = !!key && /(secret|token|password|passwd|credential|api[_-]?key|access[_-]?key)/i.test(key);
+        const credentialKey = !!key && isSecretName(key);
         findings.push({
           id: 'high-entropy-value',
           severity: credentialKey ? 'HIGH' : 'MEDIUM',
           description: `High-entropy string (${entropy.toFixed(2)} bits/char) detected in ${source}${key ? ` '${key}'` : ''}. This might be an undocumented secret.`,
           fixRecommendation: 'Check whether this value is a sensitive credential. If so, move it to an environment variable.'
         });
+        return;
       }
+    }
+
+    if (!foundPattern && key && isSecretName(key) && looksSecret(graded)) {
+      findings.push({
+        id: 'exposed-secret',
+        severity: 'HIGH',
+        description: `Hardcoded value under the credential name '${key}' in ${source}.`,
+        fixRecommendation: 'Move the secret to a secure environment variable and reference it instead.',
+        fixable: true,
+      });
     }
   };
 
@@ -236,14 +230,26 @@ export function scanSecrets(server: ResolvedServer): Finding[] {
     scanValue(server.url, 'server url');
   }
 
-  // Scan arguments
-  if (server.args) {
-    const argsArray = Array.isArray(server.args) ? server.args : Object.values(server.args);
-    for (const arg of argsArray) {
-      if (typeof arg === 'string') {
-        scanValue(arg, 'argument');
-      }
-    }
+  // Scan arguments. An argument has no key of its own, so the name comes from
+  // "--flag=v", "NAME=v", "Header: v" or the flag before it. Shell strings are
+  // split first, so an assignment inside "sh -c" is seen too.
+  const argsArray = server.args ? (Array.isArray(server.args) ? server.args : Object.values(server.args)) : [];
+  const shell = /^(sh|bash|zsh|dash|cmd|env)$/.test(launcher(server.command));
+  const words = argsArray.flatMap((a: unknown) => {
+    if (typeof a !== 'string') return [];
+    return shell && /\s/.test(a) ? splitCommandLine(a, launcher(server.command) !== 'cmd').flat() : [a];
+  });
+  for (let i = 0; i < words.length; i++) {
+    const before = findings.length;
+    scanValue(words[i], 'argument');
+    if (findings.some((f, n) => n >= before && f.severity !== 'MEDIUM')) continue;
+    const named = namedValue(words[i])
+      ?? (/^--?[A-Za-z]/.test(words[i - 1] ?? '') && !words[i].startsWith('-') ? { key: words[i - 1], value: words[i] } : null);
+    if (!named || !isSecretName(named.key)) continue;
+    const found = findings.length;
+    scanValue(named.value, 'argument', named.key.replace(/^-+/, ''));
+    // The named reading replaces the anonymous "high entropy" note.
+    if (findings.length > found) findings.splice(before, found - before);
   }
 
   return findings;

@@ -1,0 +1,94 @@
+// What a value is: a stand-in, a password inside a connection string, or a
+// real secret judged together with the name it is filed under.
+
+const PLACEHOLDER_TOKENS = [
+  'changeme', 'change_me', 'change-me', 'changeit', 'changethis',
+  'your-api-key', 'your_api_key', 'yourapikey',
+  'placeholder', 'dummy', 'redacted', 'test123', 'example', 'foobar',
+  'insertkeyhere', 'replacewithkey',
+  'your_', 'your-', 'yourtoken', 'yourkey', 'yourpassword', '_here', '-here', '...', '…',
+];
+
+// ${VAR}, ${input:x}, $VAR, %VAR%, {{ x }} and secret-manager references.
+const REFERENCE = /\$\{[^}]*\}|\$\([^)]*\)|^\$[A-Za-z_]\w*$|^%\w+%$|\{\{.*\}\}|^(op|vault|env|secret|keychain):|^arn:/;
+// A password that is only one of these words was written to be replaced.
+const STAND_IN_PASSWORDS = new Set([
+  'password', 'passwd', 'pass', 'pwd', 'secret', 'mypassword', 'my_password', 'db_password', 'dbpassword', 'userpassword', 'token',
+]);
+
+export function isPlaceholderValue(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (PLACEHOLDER_TOKENS.some(token => lower.includes(token))) return true;
+  return /x{4,}/i.test(text) || /<[a-z0-9_ .:-]{1,60}>/i.test(text);
+}
+
+export const isReference = (text: string) => REFERENCE.test(text);
+
+export function isPlaceholderPassword(password: string): boolean {
+  return isReference(password) || isPlaceholderValue(password) || STAND_IN_PASSWORDS.has(password.toLowerCase())
+    || /^(\*+|x{3,}|\{.*\}|\[.*\])$/i.test(password);
+}
+
+/** Password of an ADO, libpq or JDBC style "key=value" connection string. */
+export function keyValuePassword(value: string): string | null {
+  const field = (names: string) => new RegExp(`(?:^|[;\\s?&])(?:${names})\\s*=\\s*("[^"]*"|'[^']*'|[^;\\s&]+)`, 'i').exec(value);
+  if (!field('host|server|data source|user id|user|uid|dbname|database')) return null;
+  return field('password|pwd')?.[1].replace(/^["']|["']$/g, '') ?? null;
+}
+
+/** Password of an HTTP Basic credential, when the base64 really holds one. */
+export function basicAuthPassword(value: string): string | null {
+  const encoded = /\bBasic\s+([A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/])/.exec(value)?.[1];
+  if (!encoded) return null;
+  const pair = Buffer.from(encoded, 'base64').toString('utf8');
+  return /^[\x20-\x7e]*:[\x20-\x7e]{3,}$/.test(pair) ? pair.slice(pair.indexOf(':') + 1) : null;
+}
+
+export const PEM_HEADER = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/;
+
+/** The PEM text of a value, also when the whole file was base64 encoded. */
+export function pemText(value: string): string | null {
+  if (PEM_HEADER.test(value)) return value;
+  const encoded = /LS0tLS1CRUdJTi[A-Za-z0-9+/]{30,}={0,2}/.exec(value)?.[0];
+  const decoded = encoded ? Buffer.from(encoded, 'base64').toString('utf8') : '';
+  return PEM_HEADER.test(decoded) ? decoded : null;
+}
+
+// A header with "..." where the key body belongs is a documentation sample.
+export const isEmptyPem = (pem: string) => /KEY(?: BLOCK)?-----(\s|\\n)*(\.\.\.|…|x{3,}|<|your)/i.test(pem);
+
+const SECRET_NAME = /secret|token(?!s|iz)|password|passwd|credential|api_?key|access_?key|private_?key|(^|_)(pass|pat|auth|authorization)($|_)|_pwd($|_)/i;
+// TOKEN_URL, SECRET_NAME and KEY_ID name where a secret lives, not the secret.
+const ABOUT_A_SECRET = /_(url|uri|path|file|dir|name|id|header|endpoint|type|ttl|limit|arn|env|var|prefix|algorithm|expiry|timeout|enabled|mode|method|provider|scopes?|region|host|user|username|store|location)$/i;
+
+export function isSecretName(key: string): boolean {
+  const name = key.replace(/^-+/, '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_');
+  return SECRET_NAME.test(name) && !ABOUT_A_SECRET.test(name);
+}
+
+export function entropyBits(str: string): number {
+  const counts = new Map<string, number>();
+  for (const char of str) counts.set(char, (counts.get(char) ?? 0) + 1);
+  return [...counts.values()].reduce((sum, n) => sum - (n / str.length) * Math.log2(n / str.length), 0);
+}
+
+/**
+ * For a value already filed under a secret's name: is it an actual secret? A
+ * 32 digit hex key tops out at 4 bits a character, and a password is short, so
+ * the bare entropy threshold misses both.
+ */
+export function looksSecret(raw: string): boolean {
+  const value = raw.replace(/^(Bearer|Token|ApiKey|Basic)\s+/i, '');
+  if (value.length < 8 || /\s/.test(value) || isPlaceholderPassword(value)) return false;
+  // Paths, links, file names, booleans, numbers, env names and plain words.
+  if (/^([/~.]|[A-Za-z]:\\)/.test(value) || value.includes('://') || /\.(json|pem|key|txt|env|ya?ml|crt)$/i.test(value)) return false;
+  if (/^(true|false|\d+(\.\d+)?)$/i.test(value) || /^[A-Z0-9]*(_[A-Z0-9]+)+$/.test(value) || /^[A-Za-z]+([-_.][A-Za-z]+)*$/.test(value)) return false;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(c => c.test(value)).length;
+  return classes >= 3 || (value.length >= 16 && /\d/.test(value) && entropyBits(value) >= 3);
+}
+
+/** The value an argument assigns to a name: --flag=v, NAME=v or "Header: v". */
+export function namedValue(arg: string): { key: string; value: string } | null {
+  const m = /^(-{0,2}[A-Za-z][\w.-]*)=(.+)$/s.exec(arg) ?? /^([A-Za-z][\w-]*):\s+(.+)$/s.exec(arg);
+  return m ? { key: m[1], value: m[2] } : null;
+}
