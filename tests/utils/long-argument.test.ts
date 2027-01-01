@@ -8,7 +8,7 @@ import path from 'path';
 const MEGABYTE = 1024 * 1024;
 // Each shape once made some check take seconds or minutes.
 const UNITS = ['a', 'a,', 'a.', 'a-', 'A1b2', 'a://', 'a://b:', 'a.a@', 'http://a.', 'eyJ', 'npm:', '$(', '${', '${a', '{{', 'x', '<a',
-  'sk-', 'password=', 'password=x;', 'git+', '\n', '\t ', 'a  ', 'curl ', 'nc ', 'python -c ', 'node ', 'call ', '-x v '];
+  'sk-', 'sk-' + 'a'.repeat(48), 'sk-' + 'a'.repeat(48) + ',', 'sk_live_' + 'a'.repeat(24), 'github_pat_' + 'a'.repeat(82), 'password=', 'password=x;', 'git+', '\n', '\t ', 'a  ', 'curl ', 'nc ', 'python -c ', 'node ', 'call ', '-x v '];
 const PLACES: Array<[string, (long: string) => object]> = [
   ['an npx argument', long => ({ command: 'npx', args: [long] })],
   ['a uvx requirement', long => ({ command: 'uvx', args: ['--with', long, 'srv'] })],

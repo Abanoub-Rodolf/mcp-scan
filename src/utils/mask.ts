@@ -20,11 +20,14 @@ const TAIL = /[A-Za-z0-9_+/=-]/;
 function formats(text: string): string[] {
   const out: string[] = [];
   for (const regex of FORMATS) {
-    for (const m of text.matchAll(regex)) {
-      // A key longer than the published format is still masked whole.
+    regex.lastIndex = 0;
+    for (let m = regex.exec(text); m; m = regex.exec(text)) {
+      // A key longer than the published format is still masked whole. The
+      // search goes on behind it, so no character is walked twice.
       let end = m.index + m[0].length;
       while (end < text.length && TAIL.test(text[end])) end++;
       out.push(text.slice(m.index, end));
+      regex.lastIndex = end;
     }
   }
   const pem = PEM_HEADER.exec(text);
