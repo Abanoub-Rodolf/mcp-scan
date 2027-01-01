@@ -2,7 +2,7 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { OFFICIAL_SERVERS, TRUSTED_COMMUNITY_SERVERS } from '../data/official-servers.js';
 import { levenshteinDistance } from '../utils/levenshtein.js';
-import { npxPackageArg, launcher } from './package-scanner.js';
+import { launchedPackages, isRunner } from '../utils/launch-spec.js';
 
 const HOMOGLYPHS: Record<string, string[]> = {
   'a': ['\u0430', '\u03b1', '\u00e0', '\u00e1', '\u00e2'], // cyrillic a, greek alpha, accented
@@ -29,43 +29,16 @@ function normalizeHomoglyphs(str: string): string {
 }
 
 export function scanTyposquat(server: ResolvedServer): Finding[] {
+  const names = launchedPackages(server.command, server.args)
+    .filter(p => p.ecosystem !== 'oci' && p.ecosystem !== 'git')
+    .map(p => p.name);
+  // A command that is no package runner may itself be a misspelled installed bin.
+  if (names.length === 0 && server.command && !isRunner(server.command)) names.push(server.command);
+  return [...new Set(names)].flatMap(gradeName);
+}
+
+function gradeName(packageName: string): Finding[] {
   const findings: Finding[] = [];
-  
-  let packageName = '';
-  const cmd = launcher(server.command);
-  if (cmd === 'npx' || cmd === 'npm') {
-    const pkgArg = npxPackageArg(server.args, server.command);
-    if (pkgArg) packageName = pkgArg;
-  } else if (cmd === 'uvx' || cmd === 'bunx') {
-    // TQ-S-03 ticket 5: uvx launches were never graded, because the package
-    // name sits in the args, not in the command. --from names it directly.
-    const list = (Array.isArray(server.args) ? server.args : [])
-      .filter((a): a is string => typeof a === 'string');
-    const valueFlags = new Set(['--with', '--python', '-p', '--directory']);
-    for (let i = 0; i < list.length; i++) {
-      const a = list[i];
-      if (a === '--from' && i + 1 < list.length) { packageName = list[i + 1]; break; }
-      if (a.startsWith('--from=')) { packageName = a.slice('--from='.length); break; }
-      if (valueFlags.has(a)) { i++; continue; }
-      if (a.startsWith('-')) continue;
-      packageName = a;
-      break;
-    }
-  } else {
-    packageName = server.command || '';
-  }
-
-  if (!packageName) return findings;
-
-  // Remove version tags like @latest
-  if (packageName.startsWith('@')) {
-    const parts = packageName.split('@');
-    if (parts.length > 2) {
-      packageName = `@${parts[1]}`;
-    }
-  } else {
-    packageName = packageName.replace(/@[^/]+$/, '');
-  }
 
   const ALL_TRUSTED = new Set([...OFFICIAL_SERVERS, ...TRUSTED_COMMUNITY_SERVERS]);
 

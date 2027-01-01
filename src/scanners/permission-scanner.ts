@@ -1,5 +1,7 @@
 import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
+import { launcher } from '../utils/npm-args.js';
+import { unwrapCommands } from '../utils/launch-wrappers.js';
 
 const DANGEROUS_PATHS = ['/', '/etc', '/var', '/usr'];
 const SENSITIVE_PATHS = ['.ssh', '.aws', '.gnupg', '.env', '.kube', '.docker', '.npmrc', '.netrc', '.config', 'credentials', 'id_rsa', 'id_ed25519'];
@@ -12,9 +14,8 @@ export function scanPermissions(server: ResolvedServer): Finding[] {
 
   // Docker launches (TQ-S-03 ticket 2): a privileged container or a mount of
   // the host root filesystem hands the server the whole machine.
-  const bareCommand = (server.command || '').split(/[\\/]/).pop()!.replace(/\.(cmd|exe|bat|ps1)$/i, '').toLowerCase();
-  if (bareCommand === 'docker') {
-    const args = (Array.isArray(server.args) ? server.args : []).filter((a): a is string => typeof a === 'string');
+  for (const { command, args } of unwrapCommands(server.command, server.args)) {
+    if (!['docker', 'podman'].includes(launcher(command))) continue;
     const reasons: string[] = [];
     if (args.includes('--privileged')) reasons.push('--privileged');
     for (let i = 0; i < args.length; i++) {

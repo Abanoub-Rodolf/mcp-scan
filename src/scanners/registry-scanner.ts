@@ -2,7 +2,8 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding } from '../types/scan-result.js';
 import { KNOWN_MALICIOUS_PACKAGES } from '../data/known-malicious.js';
 import { OFFICIAL_SERVERS, TRUSTED_COMMUNITY_SERVERS } from '../data/official-servers.js';
-import { parsePackageSpec, resolveEffectiveVersion, npxPackageArg, NPX_BOOL_OPTS, launcher } from './package-scanner.js';
+import { parsePackageSpec, resolveEffectiveVersion, NPX_BOOL_OPTS, launcher } from './package-scanner.js';
+import { primaryNpm, launchedPackages, isRunner } from '../utils/launch-spec.js';
 import { fetchWithTimeout } from '../utils/fetch-with-timeout.js';
 import { logger } from '../utils/logger.js';
 import semver from 'semver';
@@ -144,10 +145,12 @@ function registryHost(url: string): string {
 export async function scanRegistry(server: ResolvedServer, offline: boolean = false): Promise<Finding[]> {
   const findings: Finding[] = [];
 
-  const cmd = launcher(server.command);
+  const primary = primaryNpm(server.command, server.args);
+  const launch = primary ? { ...server, ...primary.via } : server;
+  const cmd = launcher(launch.command);
   const custom = cmd === 'npx' || cmd === 'npm'
     // Plain http to the real npm host is still open to tampering in transit.
-    ? registryOverrides(server, cmd).filter(r => r.file || /^http:\/\//i.test(r.url) || !DEFAULT_REGISTRY_HOSTS.has(registryHost(r.url)))
+    ? registryOverrides(launch, cmd).filter(r => r.file || /^http:\/\//i.test(r.url) || !DEFAULT_REGISTRY_HOSTS.has(registryHost(r.url)))
     : [];
   for (const r of custom) {
     if (r.file) {
@@ -177,26 +180,23 @@ export async function scanRegistry(server: ResolvedServer, offline: boolean = fa
     });
   }
 
-  // Try to determine package name from command or args
-  let packageSpec = '';
-  if (cmd === 'npx' || cmd === 'npm') {
-    // npx -y @modelcontextprotocol/server-postgres
-    const pkgArg = npxPackageArg(server.args, server.command);
-    if (pkgArg) packageSpec = pkgArg;
-  } else {
-    packageSpec = server.command || '';
-  }
+  // A command that is no package runner may itself be an installed bin.
+  const packageSpec = primary?.spec ?? (isRunner(server.command ?? '') ? '' : server.command ?? '');
+  // Every launched package is checked against the blocklist, not only the one looked up.
+  const malicious = [packageSpec, ...launchedPackages(server.command, server.args).map(p => p.name)]
+    .map(s => parsePackageSpec(s).name)
+    .find(n => KNOWN_MALICIOUS_PACKAGES.has(n));
 
   // Guard: no package name means nothing to scan
-  if (!packageSpec) return findings;
+  if (!packageSpec && !malicious) return findings;
 
   const { name: packageName, versionSpec } = parsePackageSpec(packageSpec);
 
-  if (KNOWN_MALICIOUS_PACKAGES.has(packageName)) {
+  if (malicious) {
     findings.push({
       id: 'known-malicious',
       severity: 'CRITICAL',
-      description: `Package '${packageName}' is on the known malicious blocklist.`,
+      description: `Package '${malicious}' is on the known malicious blocklist.`,
       fixRecommendation: `Remove this server immediately.`,
       fixable: false
     });
@@ -216,7 +216,7 @@ export async function scanRegistry(server: ResolvedServer, offline: boolean = fa
       severity: 'INFO',
       description: `Server '${packageName}' is a widely trusted community package.`,
     });
-  } else if (!packageName.startsWith('@modelcontextprotocol/') && (cmd === 'npx' || cmd === 'npm')) {
+  } else if (primary && !packageName.startsWith('@modelcontextprotocol/')) {
     const isScoped = packageName.startsWith('@');
 
     let predicateType: string | undefined;

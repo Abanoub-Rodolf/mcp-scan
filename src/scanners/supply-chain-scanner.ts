@@ -2,7 +2,7 @@ import { ResolvedServer } from '../types/config.js';
 import { Finding, PackageMetadata } from '../types/scan-result.js';
 import { logger } from '../utils/logger.js';
 import { loadCveSnapshot } from '../utils/cve-snapshot.js';
-import { npxPackageArg, launcher } from './package-scanner.js';
+import { primaryNpm } from '../utils/launch-spec.js';
 
 interface NpmPackageData {
   'dist-tags'?: { latest?: string };
@@ -63,12 +63,7 @@ export async function scanSupplyChain(server: ResolvedServer, offline: boolean =
   let trustScore = 50; // Neutral starting point
   const metadata: SupplyChainResult['metadata'] = { source: 'local' };
 
-  let packageName = '';
-  const cmd = launcher(server.command);
-  if (cmd === 'npx' || cmd === 'npm') {
-    const pkgArg = npxPackageArg(server.args, server.command);
-    if (pkgArg) packageName = pkgArg;
-  }
+  const packageName = primaryNpm(server.command, server.args)?.spec;
 
   if (!packageName) return { findings, trustScore: 100, metadata };
 
