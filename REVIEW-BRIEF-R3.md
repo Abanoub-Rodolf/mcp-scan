@@ -45,4 +45,5 @@ Red first: new test in `tests/utils/safewords-r2.test.ts` failed before the fix 
 - `npm run lint` - exit 0.
 - Red-first runs: `npx vitest run tests/utils/safewords-r2.test.ts -t 'many short hidden words'` (failed) and `npx vitest run tests/commands/report-e2e.test.ts` (3 failed), both before the fixes.
 
-Last line: SHIP
+Each finding needs its file:line, severity P0, P1 or P2, the failing input, the smallest fix, and what you tried to falsify it.
+Last line: SHIP or DO NOT SHIP.
