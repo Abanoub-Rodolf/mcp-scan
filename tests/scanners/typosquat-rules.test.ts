@@ -62,3 +62,11 @@ describe('misspelled names: full name, edits scaled by length, every launcher', 
     expect(POPULAR_PYPI_PACKAGES.filter(n => flagged('uvx', n))).toEqual([]);
   });
 });
+
+describe('a misspelled installed bin', () => {
+  it('is judged by its file name, wherever it is installed', () => {
+    expect(flagged('/home/a/.local/bin/mcp-server-ftch')).toBe(true);
+    expect(flagged('/home/a/.local/bin/mcp-server-fetch')).toBe(false);
+    expect(flagged('/usr/local/bin/node', 'server.js')).toBe(false);
+  });
+});

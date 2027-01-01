@@ -4,6 +4,7 @@ import { OFFICIAL_SERVERS, TRUSTED_COMMUNITY_SERVERS } from '../data/official-se
 import { POPULAR_NPM_PACKAGES, POPULAR_PYPI_PACKAGES } from '../data/popular-packages.js';
 import { launchedPackages, isRunner, Ecosystem } from '../utils/launch-spec.js';
 import { findLookalike } from '../utils/lookalike.js';
+import { launcher } from '../utils/npm-args.js';
 
 const CURATED = [...OFFICIAL_SERVERS, ...TRUSTED_COMMUNITY_SERVERS];
 // PyPI treats "-", "_" and "." as the same character.
@@ -18,7 +19,7 @@ export function scanTyposquat(server: ResolvedServer): Finding[] {
     .filter(p => p.ecosystem !== 'oci' && p.ecosystem !== 'git')
     .map(p => ({ name: p.name, ecosystem: p.ecosystem as Ecosystem | 'bin' }));
   // A command that is no package runner may itself be a misspelled installed bin.
-  if (launched.length === 0 && server.command && !isRunner(server.command)) launched.push({ name: server.command, ecosystem: 'bin' });
+  if (launched.length === 0 && server.command && !isRunner(server.command)) launched.push({ name: launcher(server.command), ecosystem: 'bin' });
   const names = new Map(launched.map(p => [p.name, p.ecosystem]));
   return [...names].flatMap(([name, ecosystem]) => gradeName(name, ecosystem));
 }
