@@ -3,11 +3,12 @@
 // report is masked as a whole instead of each scanner remembering to.
 // Every scan here is a single pass: a megabyte argument must not stall it.
 import type { ResolvedServer } from '../types/config.js';
-import type { ScanReport } from '../types/scan-result.js';
+import type { ScanReport, ServerScanResult } from '../types/scan-result.js';
 import { SECRET_PATTERNS } from '../data/secret-patterns.js';
 import { launchWords } from './launch-wrappers.js';
 import { unknownWords } from './unknown-words.js';
 import { PEM_HEADER, entropyBits, isReference, isSecretName, keyValuePassword, looksSecret, namedValue } from './secret-values.js';
+import crypto from 'crypto';
 
 const MASK = '[redacted]';
 const SHORTEST = 4;
@@ -223,7 +224,7 @@ function replacer(secrets: string[], partial: string[] = []): (text: string) => 
   // A combined pattern past this size is not worth scanning with: hiding
   // the whole string, as for too many secrets of its own, is safer and
   // constant in the text length.
-  const oversized = sources.length > 200 && combined.length > 8192;
+  const oversized = sources.length > 200 || combined.length > 8192;
   const searches = oversized ? [] : (sources.length > 200 ? [`(?=(${combined}))`] : sources).map(source => new RegExp(source, 'gi'));
   // Short texts (a server name, a finding line) still get individual
   // searches, built once; a long text with a huge set is hidden whole
@@ -264,6 +265,23 @@ export const maskText = (text: string, known: string[] = [], loose: string[] = [
 /** A parser's complaint without the source text it quotes, which can be half a key. */
 export const parseReason = (message: string) => maskText(message.split('\n')[0].replace(/"[\s\S]*"/, '"..."'));
 
+// Masking can make distinct results byte-identical, so the dedupe key must
+// not be built from masked fields. maskReport records a hash of the
+// unmasked identity here, keyed by the masked result object, so the hash
+// never appears in JSON or text output. Re-masking propagates it instead
+// of hashing the already-masked fields.
+const identities = new WeakMap<ServerScanResult, string>();
+
+const identityDigest = (result: ServerScanResult): string =>
+  crypto.createHash('sha256').update(JSON.stringify(
+    [result.configPath, result.toolName, result.serverName, result.findings ?? []])).digest('hex');
+
+/** Collision-free identity for a masked result, or its fields when it never went through maskReport. */
+export function resultIdentity(result: ServerScanResult): string {
+  return identities.get(result)
+    ?? `${result.configPath}:${result.toolName}:${result.serverName}:${JSON.stringify(result.findings)}`;
+}
+
 /** The report as it may be shown or written: no string in it holds a credential. */
 export function maskReport(report: ScanReport, servers: ResolvedServer[] = []): ScanReport {
   const secrets = servers.flatMap(secretsIn);
@@ -271,6 +289,7 @@ export function maskReport(report: ScanReport, servers: ResolvedServer[] = []): 
   // A server's name and where its config was found are how a reader finds it,
   // not text from inside the entry: another entry's words do not blank them.
   const where = replacer(secrets);
+  const unmasked = report.results;
   const clean = (value: unknown): unknown => {
     if (typeof value === 'string') return mask(value);
     if (Array.isArray(value)) return value.map(clean);
@@ -281,5 +300,12 @@ export function maskReport(report: ScanReport, servers: ResolvedServer[] = []): 
     }));
     return value;
   };
-  return { ...report, results: clean(report.results) as ScanReport['results'] };
+  const maskedResults = clean(unmasked) as ScanReport['results'];
+  unmasked.forEach((original, i) => {
+    const masked = maskedResults[i];
+    if (masked && typeof masked === 'object') {
+      identities.set(masked, identities.get(original) ?? identityDigest(original));
+    }
+  });
+  return { ...report, results: maskedResults };
 }

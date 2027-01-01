@@ -64,6 +64,19 @@ describe('P2: numeric query values are not exempt', () => {
   });
 });
 
+describe('P2: many short hidden words stay fast on a long text', () => {
+  // 1,000 four-character tokens: combined length 4,999, under the old 8,192
+  // cap, so the old guard built a 1,000-branch lookahead and scanned it at
+  // every position of a 1 MB text instead of failing closed.
+  const tokens = Array.from({ length: 1000 }, (_, i) => `t${String(i).padStart(3, '0')}`);
+  it('returns MASK cleanly for 1,000 short tokens against a 1 MB text, well under 1s', () => {
+    const start = performance.now();
+    const shown = maskText('z'.repeat(1_000_000), tokens);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(shown).toBe('[redacted]');
+  });
+});
+
 describe('P2: many hidden words stay fast', () => {
   const tokens = Array.from({ length: 16000 }, (_, i) => `tok${String(i).padStart(7, '0')}`);
   it('masks 16,000 unique tokens well under 1s', () => {
