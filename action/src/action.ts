@@ -1,6 +1,6 @@
 import * as core from '@actions/core';
 import { runScan } from '../../src/lib.js';
-import { writeSarifReport } from '../../src/utils/sarif-reporter.js';
+import { SEVERITY_ORDER, isSeverity } from '../../src/types/severity.js';
 import path from 'path';
 import { readFileSync } from 'fs';
 
@@ -8,6 +8,11 @@ async function run() {
   try {
     const configPath = core.getInput('config');
     const severity = core.getInput('severity') || 'high';
+    const severityKey = severity.toUpperCase();
+    if (!isSeverity(severityKey)) {
+      core.setFailed(`Invalid severity '${severity}'. Valid values: critical, high, medium, low, info.`);
+      return;
+    }
     const failOnFindings = core.getInput('fail-on-findings') === 'true';
     const sarifOutput = core.getInput('sarif-output') || 'mcp-scan-results.sarif';
 
@@ -45,8 +50,21 @@ async function run() {
 
     core.info(`Scan complete. ${report.criticalCount} critical, ${report.highCount} high findings.`);
 
-    if (failOnFindings && (report.criticalCount > 0 || report.highCount > 0)) {
-       core.setFailed(`Scan failed with ${report.criticalCount} critical and ${report.highCount} high findings.`);
+    if (failOnFindings) {
+      const threshold = SEVERITY_ORDER[severityKey];
+      const counts = [
+        ['CRITICAL', report.criticalCount],
+        ['HIGH', report.highCount],
+        ['MEDIUM', report.mediumCount],
+        ['LOW', report.lowCount],
+        ['INFO', report.infoCount],
+      ] as const;
+      const failing = counts.filter(([level, count]) => count > 0 && SEVERITY_ORDER[level] >= threshold);
+      const failingCount = failing.reduce((acc, [, count]) => acc + count, 0);
+      if (failingCount > 0) {
+        const detail = failing.map(([level, count]) => `${count} ${level.toLowerCase()}`).join(', ');
+        core.setFailed(`Scan failed with ${failingCount} finding${failingCount === 1 ? '' : 's'} at or above ${severityKey.toLowerCase()}: ${detail}.`);
+      }
     }
 
   } catch (error: any) {

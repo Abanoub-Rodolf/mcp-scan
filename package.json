@@ -1,6 +1,6 @@
 {
   "name": "mcp-scan",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Open-source security scanner for MCP servers. Audits Claude Desktop, VS Code, Cursor, Windsurf, and 13 more AI tools with 16 scanners for secrets, prompt injection, and supply-chain risks.",
   "type": "module",
   "main": "./dist/lib.js",
@@ -18,9 +18,7 @@
   },
   "files": [
     "dist",
-    "data",
-    "action.yml",
-    "action/dist"
+    "data"
   ],
   "engines": {
     "node": ">=18"
@@ -55,9 +53,21 @@
     "mcp-security",
     "mcp-server",
     "claude-desktop",
+    "claude-code",
     "cursor",
+    "codex",
+    "gemini-cli",
     "vscode",
     "windsurf",
+    "zed",
+    "cline",
+    "roo-code",
+    "chatgpt",
+    "github-copilot",
+    "kiro",
+    "warp",
+    "pre-commit",
+    "mcp-scanner",
     "ai-security",
     "llm-security",
     "prompt-injection",
@@ -81,7 +91,7 @@
   "bugs": {
     "url": "https://github.com/Abanoub-Rodolf/mcp-scan/issues"
   },
-  "homepage": "https://gitlab.com/abanoub.rodolf/mcp-scan",
+  "homepage": "https://thynkq.com/products/mcp-scan",
   "dependencies": {
     "chalk": "^5.3.0",
     "cli-table3": "^0.6.4",

@@ -131,6 +131,32 @@ npx mcp-scan@latest dashboard
 
 ## CI/CD Integration
 
+Run the bundled GitHub Action on every push or pull request. It writes a SARIF report and fails when findings meet the configured severity threshold:
+
+```yaml
+# .github/workflows/mcp-scan.yml
+name: mcp-scan
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  mcp-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Abanoub-Rodolf/mcp-scan@v2.4.1
+        with:
+          severity: high
+          fail-on-findings: true
+          sarif-output: mcp-scan-results.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: mcp-scan-results.sarif
+```
+
 Add mcp-scan to any CI pipeline via `npx`. Emits SARIF 2.1.0 which GitHub, GitLab, and most security tools pick up:
 
 ```yaml
@@ -231,9 +257,16 @@ What this does not stop: anyone running as your user can read `baseline.key`, so
 
 ## Roadmap
 
-- **v2.1**: Runtime Monitoring (proxy that inspects live MCP traffic)
-- **v2.2**: Sandboxed Execution for scanned servers
-- **v2.3**: Real-Time Alerting
+Shipped through v2.4:
+
+- 17 AI tool clients, including Claude Code, Codex CLI, Gemini CLI and Cursor
+- 16 scanners with shared launcher parsing and redacted reports
+- Signed baseline tamper detection and policy files
+- GitHub Action with a configurable severity gate and SARIF output
+
+Planned: hosted reports and policy packs for teams on the [mcp-scan Pro waitlist](https://thynkq.com/products/mcp-scan#mcp-pro-waitlist).
+
+See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ## Read
 
