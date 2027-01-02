@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.4.1] - 2027-01-02
+
+### Fixed
+- GitHub Action `fail-on-findings` now fails on findings at or above the configured `severity` threshold instead of only CRITICAL and HIGH findings.
+- Removed an unused SARIF import from the Action bundle.
+
+### Changed
+- Pointed the npm homepage at the product page and added client and workflow search keywords.
+- Dropped `action.yml` and `action/dist` from the npm tarball; the GitHub Action bundle stays committed in git.
+- Bumped version to 2.4.1.
+
 ## [2.4.0] - 2027-01-01
 
 ### Changed
